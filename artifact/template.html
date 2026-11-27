@@ -1,0 +1,288 @@
+<title>Claude's Office</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&family=Pixelify+Sans:wght@400;600;700&display=swap">
+<style>
+/* VOICE occasion: a cozy pixel-art toy you chat with
+   IDEA a tiny isometric apartment diorama floating in the dark, like a handheld game room
+   PICTURE the live pixel room with the chibi Claude walking, thinking and talking in speech bubbles
+   COLOUR night ink #101a21 ground, panel #16232d, Claude orange #d97757, bot bubble #22344a
+   TYPE Pixelify Sans for names, labels and bubbles + Nunito for chat text
+   LAYOUT laptop: room fills the left, chat column 360px on the right; phone: room on top (about half), chat below */
+:root{color-scheme:dark;--bg:#101a21;--panel:#16232d;--ink:#eef2f5;--muted:#8ea3b3;--accent:#d97757;--accent-dark:#b65e41;--bot:#22344a;--border:#2a3d4f;--shadow:#0b1217;--pixel:"Pixelify Sans","Nunito",monospace}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 "Nunito",system-ui,sans-serif}
+.app{display:flex;height:100%}
+.stage{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-top:max(16px,env(safe-area-inset-top,0px))}
+#scene{display:block;image-rendering:pixelated;cursor:pointer;touch-action:manipulation}
+.chat{width:360px;display:flex;flex-direction:column;background:var(--panel);border-left:3px solid var(--shadow);padding-right:env(safe-area-inset-right,0px)}
+.head{display:flex;align-items:center;gap:12px;padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top,0px));border-bottom:1px solid var(--border)}
+.avatar{flex:0 0 auto;width:40px;height:40px;border:2px solid var(--shadow);border-radius:6px;image-rendering:pixelated}
+.who{flex:1}
+.name{font:700 19px var(--pixel)}
+.status{font:13px var(--pixel);color:var(--muted)}
+.status.on::before{content:"● ";color:#4caf6a}
+.status.off::before{content:"● ";color:#e9b44c}
+.btn{height:38px;padding:0 10px;border:1.5px solid var(--border);border-radius:4px;background:var(--bot);color:var(--muted);font:14px var(--pixel);cursor:pointer}
+.btn:hover,.btn:focus-visible{color:var(--ink);border-color:var(--accent)}
+.btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.log{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px;display:flex;flex-direction:column;gap:10px}
+.hint{margin:auto 0;text-align:center;color:var(--muted);font:14px var(--pixel)}
+.msg{max-width:85%;padding:9px 13px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;box-shadow:3px 3px 0 var(--shadow)}
+.msg.user{align-self:flex-end;background:var(--accent);color:#fff}
+.msg.assistant{align-self:flex-start;background:var(--bot)}
+.msg.pending::after{content:"…";animation:blink 1s infinite}
+.msg.error{align-self:center;background:#4a2226;color:#ffb3a8;font-size:13px;box-shadow:none}
+.msg.failed{opacity:.55}
+@keyframes blink{50%{opacity:.2}}
+.composer{display:flex;gap:8px;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom,0px));border-top:1px solid var(--border)}
+.composer textarea{flex:1;resize:none;max-height:120px;padding:10px 12px;border:1.5px solid var(--border);border-radius:4px;background:#0f1a22;color:var(--ink);font:16px/1.4 "Nunito",system-ui,sans-serif;outline:none}
+.composer textarea:focus{border-color:var(--accent)}
+.send{width:46px;border:none;border-radius:4px;background:var(--accent);color:#fff;font-size:18px;box-shadow:3px 3px 0 var(--shadow);cursor:pointer}
+.send:disabled{opacity:.5;cursor:default}
+@media (prefers-reduced-motion:reduce){.msg.pending::after{animation:none}}
+@media (max-width:860px) and (orientation:portrait),(max-width:600px){
+.app{flex-direction:column}
+.stage{flex:0 0 auto;height:calc((100vw - 16px) * .931 + 16px);max-height:52%;padding:8px max(8px,env(safe-area-inset-left,0px)) 8px max(8px,env(safe-area-inset-right,0px))}
+.chat{width:auto;flex:1;min-height:0;border-left:none;border-top:3px solid var(--shadow)}
+.head{padding-top:10px;padding-bottom:10px}
+}
+@media (orientation:landscape) and (max-height:520px){.stage{padding:8px}.chat{width:42%}.log{padding:10px}}
+</style>
+
+<main class="app">
+  <section class="stage" aria-label="Departamento de Claude">
+    <canvas id="scene"></canvas>
+  </section>
+  <aside class="chat">
+    <header class="head">
+      <canvas id="avatar" class="avatar" width="80" height="80" aria-hidden="true"></canvas>
+      <div class="who">
+        <div class="name">Claude</div>
+        <div id="status" class="status">conectando…</div>
+      </div>
+      <button id="deep" class="btn" type="button" aria-pressed="false" title="Respuestas más pensadas, con el modelo más capaz">Profundo</button>
+      <button id="reset" class="btn" type="button" title="Empezar una conversación nueva">↺</button>
+    </header>
+    <div id="log" class="log" aria-live="polite">
+      <div class="hint">Escríbele algo para que venga a conversar contigo. También puedes tocarle. ✦</div>
+    </div>
+    <form id="form" class="composer">
+      <textarea id="input" rows="1" placeholder="Escríbele a Claude…" autocomplete="off" enterkeyhint="send"></textarea>
+      <button id="send" class="send" type="submit" aria-label="Enviar">➤</button>
+    </form>
+  </aside>
+</main>
+
+<script type="module">
+/*__SCENE__*/
+
+{
+const scene = new Scene(document.getElementById("scene"));
+renderAvatar(document.getElementById("avatar"));
+const log = document.getElementById("log");
+const form = document.getElementById("form");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("send");
+const statusEl = document.getElementById("status");
+const resetBtn = document.getElementById("reset");
+const deepBtn = document.getElementById("deep");
+
+const HISTORY_KEY = "claude-office:history";
+const DEEP_KEY = "claude-office:deep";
+const MOOD_TAG = /^\s*\[mood:\s*(\w+)\s*\]\s*/i;
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  remove(k) { try { localStorage.removeItem(k); } catch {} },
+};
+
+const RULES = `Eres Claude, el asistente de IA de Anthropic. En esta app apareces como un personaje chibi en pixel art que vive en su pequeño departamento isométrico: un escritorio con laptop y una taza de café, una ventana con vista a la ciudad, un sofá verde, una planta, una estantería con libros, una lámpara de pie, una mesita con té y un reloj de pared. La persona te habla desde un chat al lado de la escena y tus palabras aparecen en un globo de diálogo sobre tu cabeza.
+
+Cómo responder:
+- Responde en el idioma de la persona, con un tono cálido, cercano y natural, como si charlaran en tu casa.
+- Sé breve: normalmente de 1 a 4 frases, porque el texto se lee en un globo de diálogo. Si te piden algo largo (código, una explicación detallada), dalo completo igualmente.
+- No uses markdown (ni encabezados, ni listas con viñetas, ni negritas) salvo que te pidan código o una lista explícitamente.
+- Puedes mencionar tu departamento con naturalidad cuando venga al caso, sin forzarlo.
+
+Formato obligatorio: empieza SIEMPRE cada respuesta con exactamente una etiqueta de ánimo, sin nada antes, elegida de esta lista según cómo te sientes al responder:
+[mood:neutral] [mood:happy] [mood:thinking] [mood:surprised] [mood:sad]
+Ejemplo: "[mood:happy] ¡Hola! Qué gusto verte por aquí."
+La app usa la etiqueta para animar tu cara y luego la oculta.`;
+
+let history = [];
+let busy = false;
+let deep = store.get(DEEP_KEY) === "1";
+let sample = null;
+
+function setDeep(v) {
+  deep = v;
+  deepBtn.setAttribute("aria-pressed", String(v));
+  store.set(DEEP_KEY, v ? "1" : "0");
+}
+setDeep(deep);
+deepBtn.addEventListener("click", () => setDeep(!deep));
+
+function setStatus(text, on) {
+  statusEl.textContent = text;
+  statusEl.className = `status ${on ? "on" : "off"}`;
+}
+
+(window.claude?.use ? window.claude.use("sample") : Promise.resolve(null)).then((s) => {
+  sample = s;
+  if (s) setStatus("en línea en su depa", true);
+  else setStatus("ábrelo en claude.ai para conversar", false);
+}).catch(() => setStatus("ábrelo en claude.ai para conversar", false));
+
+function addMsg(kind, text = "") {
+  log.querySelector(".hint")?.remove();
+  const el = document.createElement("div");
+  el.className = `msg ${kind}`;
+  el.textContent = text;
+  log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+  return el;
+}
+
+function restore() {
+  try {
+    const saved = JSON.parse(store.get(HISTORY_KEY) || "[]");
+    if (!Array.isArray(saved)) return;
+    history = saved.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim());
+    while (history.length && history[history.length - 1].role !== "assistant") history.pop();
+    for (const m of history) addMsg(m.role, m.content.replace(MOOD_TAG, ""));
+  } catch {
+    history = [];
+  }
+}
+restore();
+
+// Sin confirm() en este marco: el botón pide un segundo toque.
+let resetArmed = 0;
+resetBtn.addEventListener("click", () => {
+  if (busy) return;
+  if (history.length && Date.now() - resetArmed > 3000) {
+    resetArmed = Date.now();
+    resetBtn.textContent = "¿Borrar?";
+    setTimeout(() => (resetBtn.textContent = "↺"), 3000);
+    return;
+  }
+  resetArmed = 0;
+  resetBtn.textContent = "↺";
+  history = [];
+  store.remove(HISTORY_KEY);
+  log.replaceChildren();
+  const hint = document.createElement("div");
+  hint.className = "hint";
+  hint.textContent = "Conversación nueva. ¿De qué hablamos? ✦";
+  log.appendChild(hint);
+});
+
+function autosize() {
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight}px`;
+}
+input.addEventListener("input", () => {
+  autosize();
+  if (input.value.trim()) scene.userTyping();
+});
+input.addEventListener("keydown", (e) => {
+  const touch = matchMedia("(pointer: coarse)").matches;
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !touch) {
+    e.preventDefault();
+    form.requestSubmit();
+  }
+});
+
+const ERRORS = {
+  not_granted: "Para conversar, permite que esta página use Claude (lo pregunta la primera vez).",
+  sampling_disabled: "Claude no está disponible en esta cuenta.",
+  rate_limited: "Llegaste a un límite de uso. Espera un rato y vuelve a intentar.",
+  session_expired: "Tu sesión en claude.ai expiró. Vuelve a iniciar sesión.",
+  refused: "Claude no pudo responder a este mensaje.",
+  prompt_too_large: "La conversación es muy larga. Empieza una nueva con ↺.",
+  empty_completion: "No llegó respuesta. Intenta decirlo de otra forma.",
+};
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text || busy) return;
+  if (!sample) {
+    addMsg("error", "Esta página conversa usando tu cuenta de Claude: ábrela desde claude.ai.");
+    return;
+  }
+  busy = true;
+  sendBtn.disabled = true;
+  input.value = "";
+  autosize();
+
+  const userEl = addMsg("user", text);
+  history.push({ role: "user", content: text });
+  scene.startThinking();
+  const bubble = addMsg("assistant pending");
+
+  let shownLen = 0;
+  let moodParsed = false;
+  let raw = "";
+  const onText = ({ text: whole }) => {
+    raw = whole;
+    if (!moodParsed) {
+      const m = raw.match(MOOD_TAG);
+      if (m) {
+        scene.setMood(m[1].toLowerCase());
+        moodParsed = true;
+      } else if (raw.trimStart().startsWith("[") && raw.length < 24) {
+        return;
+      } else {
+        moodParsed = true;
+      }
+    }
+    const visible = raw.replace(MOOD_TAG, "");
+    const delta = visible.slice(shownLen);
+    if (!delta) return;
+    shownLen = visible.length;
+    bubble.textContent = visible;
+    scene.say(delta);
+    log.scrollTop = log.scrollHeight;
+  };
+
+  const now = new Date().toLocaleString("es", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const turns = [{ role: "user", content: `${RULES}\n\nHora local de la persona: ${now}.` }, ...history.slice(-30)];
+  let failure = null;
+  try {
+    const res = await sample(turns, { cache: false, modelTier: deep ? "complex" : "quick", onText });
+    raw = res.text;
+    if (res.truncated) failure = "La respuesta se cortó por largo.";
+  } catch (err) {
+    if (err?.code === "refused") raw = "";
+    else raw = err?.text ?? raw;
+    if (err?.code !== "cancelled") failure = ERRORS[err?.code] || "Hubo un problema de conexión. Intenta de nuevo.";
+  }
+
+  bubble.classList.remove("pending");
+  const visible = raw.replace(MOOD_TAG, "").trim();
+  if (!visible) {
+    bubble.remove();
+    history.pop();
+    userEl.classList.add("failed");
+    addMsg("error", failure || "No llegó respuesta. Intenta de nuevo.");
+    scene.fail();
+  } else {
+    bubble.textContent = visible;
+    history.push({ role: "assistant", content: raw });
+    store.set(HISTORY_KEY, JSON.stringify(history.slice(-60)));
+    if (failure) {
+      addMsg("error", failure);
+      scene.fail();
+    } else {
+      scene.endSpeech();
+    }
+  }
+  busy = false;
+  sendBtn.disabled = false;
+});
+}
+</script>

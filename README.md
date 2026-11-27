@@ -25,6 +25,15 @@ Si no configuras una API key, la app arranca en **modo demo** con respuestas sim
 
 Tu API key se saca en https://console.anthropic.com. Se queda en el servidor; el navegador nunca la ve.
 
+## Usarla con tu plan de Claude (sin API key)
+
+La API de Anthropic se cobra aparte de tu plan de Claude (Pro/Max), así que la versión con servidor necesita su propia API key. Pero hay otra versión que **usa tu plan**: la misma app publicada como *artifact* de claude.ai.
+
+- Vive en claude.ai, así que no necesitas servidor, hosting ni API key.
+- Habla con Claude usando la cuenta de quien la abre; el uso cuenta en su plan. La primera vez pide permiso.
+- El botón **Profundo** cambia entre respuestas rápidas y el modelo más capaz.
+- Se genera desde el mismo código de la escena: `npm run build:artifact` crea `artifact/claude-office.html` a partir de `artifact/template.html` y `public/scene.js`.
+
 ## Gastar poco: Haiku con Opus de consejero
 
 Alojar la app es gratis, pero cada respuesta de Claude cuesta un poco (se paga por uso en la API de Anthropic). Para que salga casi gratis:
@@ -95,6 +104,8 @@ public/scene.js    La escena: dibujo del depa, el personaje, sus animaciones y e
 public/sw.js       Service worker (permite instalarla y abrirla con mala conexión)
 public/manifest.webmanifest, public/icons/   Nombre, colores e íconos de la app instalada
 render.yaml        Configuración para publicarla en Render
+artifact/          Versión para claude.ai (usa tu plan de Claude en vez de una API key)
+scripts/build-artifact.mjs   Arma esa versión en un solo archivo
 ```
 
 El historial de la conversación vive en el navegador (guardado en el teléfono o computador) y se manda completo en cada mensaje. El servidor le pide a Claude que empiece cada respuesta con una etiqueta como `[mood:happy]`; el navegador la usa para la expresión y la oculta del texto.
