@@ -21,7 +21,9 @@
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.332",
     "@anthropic-ai/sdk": "^1.14.0",
-    "express": "^5.3.0"
+    "@sparticuz/chromium": "153.0.0",
+    "express": "^5.3.0",
+    "playwright-core": "1.65.1"
   },
   "engines": {
     "node": ">=22"

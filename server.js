@@ -42,6 +42,22 @@ const CODE_ENABLED = process.env.OFFICE_CODE === "1";
 const WORKSPACE = path.resolve(process.env.OFFICE_WORKSPACE || "workspace");
 initUsage(WORKSPACE);
 const CODE_PERMISSION = process.env.OFFICE_CODE_PERMISSION || "auto";
+// Capturas que Claude Code saca con el comando `screenshot` y que la app muestra en el chat.
+const SHOTS_DIR = path.join(WORKSPACE, ".shots");
+const TOOLS_BIN = path.join(path.dirname(new URL(import.meta.url).pathname), "bin");
+const codeEnv = () => ({
+  PATH: `${TOOLS_BIN}${path.delimiter}${process.env.PATH || ""}`,
+  OFFICE_SHOTS: SHOTS_DIR,
+});
+
+// Imágenes que manda la persona: hasta 4, JPEG/PNG/WebP/GIF en base64.
+function validImages(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 4)
+    .filter((i) => i && /^image\/(jpeg|png|webp|gif)$/.test(i.mediaType) && typeof i.data === "string" && i.data.length < 6_000_000)
+    .map((i) => ({ mediaType: i.mediaType, data: i.data }));
+}
 // El código lo hace Opus (con tu plan); el chat trivial, Haiku.
 const CODE_MODEL = process.env.OFFICE_CODE_MODEL || (BACKEND === "claude-code" ? "opus" : "");
 
@@ -75,11 +91,13 @@ const CODE_PROMPT = `Te escriben desde una app en el celular; la persona solo ve
 Sé muy breve: no narres lo que vas haciendo y al final resume en 1 a 3 frases simples qué cambió. Nunca menciones comandos (npm, git, node, etc.) ni detalles técnicos internos.
 Es una copia de trabajo del repo de GitHub de la persona: antes de empezar trae lo último si no hay cambios locales. Guarda tus cambios con commit en una rama nueva claude/tema-corto (la misma en toda la conversación), súbela y di solo el nombre de la rama. No toques la rama principal salvo que te lo pidan.
 GitHub: usa la variable GITHUB_TOKEN con curl y la API REST (no tienes gh; nunca muestres el token) para abrir pull requests cuando te lo pidan y para hacer merge solo si te lo piden. Si falta un permiso, dilo en una frase.
+Puedes ver tu trabajo visual: el comando screenshot <url o archivo.html> [--celular] guarda una captura y te dice los errores de la página; lee la imagen para revisarla. Úsalo para comprobar juegos y páginas antes de darlos por listos. Para mostrarle una captura a la persona, escribe [captura:nombre.png] en tu mensaje.
+La persona puede mandarte imágenes (por ejemplo, capturas de su juego): míralas con atención.
 Para probar juegos o páginas desde el celular, ofrece publicarlos con GitHub Pages y da el enlace.`;
 
 const client = BACKEND === "api" ? new Anthropic() : null;
 const app = express();
-app.use(express.json({ limit: "256kb" }));
+app.use(express.json({ limit: "16mb" })); // hay espacio para imágenes adjuntas
 app.use(
   express.static("public", {
     setHeaders(res, p) {
@@ -202,6 +220,15 @@ function usageNow() {
 }
 const LIMIT_RE = /usage limit|rate limit|límite de uso/i;
 
+app.get("/api/shots/:name", (req, res) => {
+  if (!checkPassword(req)) return res.status(401).end();
+  const name = String(req.params.name);
+  if (!/^[\w.-]+\.png$/.test(name)) return res.status(400).end();
+  const file = path.join(SHOTS_DIR, name);
+  if (!existsSync(file)) return res.status(404).end();
+  res.sendFile(file);
+});
+
 app.get("/api/status", (_req, res) => {
   res.json({
     backend: BACKEND,
@@ -253,8 +280,13 @@ app.post("/api/chat", async (req, res) => {
   streamJob(job, res);
   const send = job.emit;
 
+  const images = validImages(req.body?.images);
   if (MOCK) return mockReply(messages, send);
-  if (BACKEND === "claude-code") return chatWithClaudeCode(messages, localTime, send);
+  if (BACKEND === "claude-code") return chatWithClaudeCode(messages, localTime, send, images);
+  if (images.length) {
+    const last = messages[messages.length - 1];
+    last.content = [...images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } })), { type: "text", text: last.content }];
+  }
 
   let system = ADVISOR ? SYSTEM_PROMPT + ADVISOR_PROMPT : SYSTEM_PROMPT;
   if (localTime) system += `\n\nHora local de la persona: ${localTime}.`;
@@ -315,7 +347,7 @@ Tienes un agente llamado "consejero" que usa un modelo más inteligente que tú.
 const CC_CHAT_BLOCKED = "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSearch,NotebookEdit,TodoWrite,PowerShell";
 
 // Chat usando tu plan: Claude Code con la personalidad del depa (y su consejero, si está activo).
-function chatWithClaudeCode(messages, localTime, send) {
+function chatWithClaudeCode(messages, localTime, send, images = []) {
   // Solo los últimos mensajes, recortados: el chat es charla y así gasta muy pocos tokens.
   const earlier = messages
     .slice(-9, -1)
@@ -338,6 +370,7 @@ function chatWithClaudeCode(messages, localTime, send) {
     prompt,
     cwd: chatDir,
     args,
+    images,
     onEvent(ev) {
       if (ev.type === "usage") noteUsage(ev.info);
       else if (ev.type === "text") send({ type: "text", text: ev.text });
@@ -487,6 +520,15 @@ app.post("/api/code/run", (req, res) => {
   const dir = projectDir(project);
   const message = typeof req.body?.message === "string" ? req.body.message.trim().slice(0, 20000) : "";
   const sessionId = typeof req.body?.sessionId === "string" && /^[A-Za-z0-9-]{8,80}$/.test(req.body.sessionId) ? req.body.sessionId : "";
+  const images = validImages(req.body?.images);
+  // Lo último que se habló en este proyecto, por si la sesión anterior se perdió (Render se durmió).
+  const recent = Array.isArray(req.body?.recent)
+    ? req.body.recent
+        .slice(-8)
+        .filter((m) => m && typeof m.t === "string")
+        .map((m) => `${m.r === "user" ? "Persona" : "Tú"}: ${m.t.slice(0, 400)}`)
+        .join("\n")
+    : "";
   if (!dir) return res.status(404).json({ error: "No encontré ese proyecto." });
   if (!message) return res.status(400).json({ error: "Escribe qué quieres que haga." });
   if (running.has(project)) {
@@ -509,10 +551,13 @@ app.post("/api/code/run", (req, res) => {
     const args = ["--permission-mode", CODE_PERMISSION, "--append-system-prompt", prompt];
     if (CODE_MODEL) args.push("--model", CODE_MODEL);
     if (resume) args.push("--resume", resume);
+    const lost = !resume && recent && sessionId; // había una sesión, pero ya no existe
     const child = runClaude({
-      prompt: message,
+      prompt: lost ? `(La sesión anterior se perdió; esto es lo último que hablamos:)\n${recent}\n\nNuevo pedido: ${message}` : message,
       cwd: dir,
       args,
+      env: codeEnv(),
+      images,
       onEvent(ev) {
         if (ev.type === "error" && ev.message === "RESUME_FAILED" && resume) {
           send({ type: "note", text: "No encontré la sesión anterior; empecé una nueva." });

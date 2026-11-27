@@ -264,6 +264,7 @@ newSessBtn.addEventListener("click", () => {
   if (busy || !projectSel.value) return;
   delete sessions[projectSel.value];
   saveSessions();
+  codeLog(projectSel.value, null);
   describeSession();
 });
 stopBtn.addEventListener("click", () => {
@@ -283,6 +284,122 @@ cloneForm.addEventListener("submit", async (e) => {
     setCodeStatus(err.message, true);
   }
 });
+
+// ---------- Imágenes: adjuntar las tuyas y ver las capturas de Claude Code ----------
+const attachBtn = document.getElementById("attach");
+const fileInput = document.getElementById("file");
+const attachmentsEl = document.getElementById("attachments");
+let attached = []; // { mediaType, data, url }
+
+// Achica la imagen antes de mandarla: llega más rápido y gasta menos tokens.
+async function shrinkImage(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  const data = await new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.readAsDataURL(blob);
+  });
+  return { mediaType: "image/jpeg", data, url: URL.createObjectURL(blob) };
+}
+
+function renderAttachments() {
+  attachmentsEl.replaceChildren();
+  attachmentsEl.hidden = attached.length === 0;
+  attached.forEach((img, i) => {
+    const chip = document.createElement("div");
+    chip.className = "chip";
+    const im = document.createElement("img");
+    im.src = img.url;
+    im.alt = "Imagen adjunta";
+    const x = document.createElement("button");
+    x.type = "button";
+    x.textContent = "✕";
+    x.setAttribute("aria-label", "Quitar imagen");
+    x.addEventListener("click", () => {
+      attached.splice(i, 1);
+      renderAttachments();
+    });
+    chip.append(im, x);
+    attachmentsEl.appendChild(chip);
+  });
+}
+
+attachBtn.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", async () => {
+  for (const f of [...fileInput.files].slice(0, Math.max(0, 4 - attached.length))) {
+    try {
+      attached.push(await shrinkImage(f));
+    } catch {
+      addMsg("error", "No pude abrir esa imagen.");
+    }
+  }
+  fileInput.value = "";
+  renderAttachments();
+});
+
+function takeAttachments() {
+  const imgs = attached;
+  attached = [];
+  renderAttachments();
+  return imgs;
+}
+
+function addPics(el, urls) {
+  if (!urls.length) return;
+  const box = document.createElement("div");
+  box.className = "pics";
+  for (const url of urls) {
+    const im = document.createElement("img");
+    im.src = url;
+    im.alt = "Imagen";
+    im.addEventListener("click", () => window.open(url, "_blank"));
+    box.appendChild(im);
+  }
+  el.appendChild(box);
+}
+
+function addUserMsg(text, imgs = []) {
+  const el = addMsg("user", text);
+  addPics(el, imgs.map((i) => i.url));
+  return el;
+}
+
+// Claude Code escribe [captura:nombre.png] para mostrarte una captura: aquí se ve la imagen.
+const CAPTURE_RE = /\[captura:([\w.-]+\.png)\]/g;
+async function renderCaptures(el) {
+  if (!el) return;
+  const names = [...new Set([...el.textContent.matchAll(CAPTURE_RE)].map((m) => m[1]))];
+  if (!names.length) return;
+  el.textContent = el.textContent.replace(CAPTURE_RE, "").trim();
+  const urls = [];
+  for (const name of names) {
+    try {
+      const res = await fetch(`/api/shots/${encodeURIComponent(name)}`, { headers: jsonHeaders() });
+      if (res.ok) urls.push(URL.createObjectURL(await res.blob()));
+    } catch {}
+  }
+  addPics(el, urls);
+  log.scrollTop = log.scrollHeight;
+}
+
+// Lo último que hablaste en cada proyecto, por si el servidor pierde la sesión.
+const CODELOG_KEY = "claude-office:code-log";
+function codeLog(project, entry) {
+  let all = {};
+  try {
+    all = JSON.parse(store.get(CODELOG_KEY) || "{}") || {};
+  } catch {}
+  if (entry === null) delete all[project];
+  else if (entry) all[project] = [...(all[project] || []), { r: entry.r, t: entry.t.slice(0, 400) }].slice(-8);
+  store.set(CODELOG_KEY, JSON.stringify(all));
+  return all[project] || [];
+}
 
 // ---------- Trabajos que siguen en segundo plano ----------
 // El servidor sigue respondiendo o trabajando aunque la app se vaya a segundo plano. Aquí la app
@@ -389,7 +506,7 @@ const localTime = () =>
 
 // ---------- Tareas de código ----------
 
-async function codeRun(text, recover = null) {
+async function codeRun(text, recover = null, images = []) {
   if (!recover && isLimited()) {
     addMsg("user", text);
     const until = limitedUntil ? new Date(limitedUntil * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : "";
@@ -414,8 +531,12 @@ async function codeRun(text, recover = null) {
   sendBtn.disabled = true;
   newSessBtn.disabled = true;
   stopBtn.hidden = false;
-  addMsg("user", text);
+  addUserMsg(text, images);
+  const recent = codeLog(project);
+  if (!recover) codeLog(project, { r: "user", t: images.length ? `${text} (con ${images.length} imagen/es)` : text });
+  const bubbles = [];
   let bubble = addMsg("assistant pending");
+  bubbles.push(bubble);
   bubble.dataset.note = recover ? "retomando lo que estaba haciendo" : "abriendo Claude Code";
   let toolEl = null;
   let toolCount = 0;
@@ -439,7 +560,10 @@ async function codeRun(text, recover = null) {
       setCodeStatus(`Claude Code está ${ev.label}…`);
       log.scrollTop = log.scrollHeight;
     } else if (ev.type === "text") {
-      if (!bubble) bubble = addMsg("assistant");
+      if (!bubble) {
+        bubble = addMsg("assistant");
+        bubbles.push(bubble);
+      }
       bubble.classList.remove("pending");
       bubble.textContent += ev.text;
       toolEl = null;
@@ -470,7 +594,13 @@ async function codeRun(text, recover = null) {
             method: "POST",
             headers: jsonHeaders(),
             signal,
-            body: JSON.stringify({ project, message: text, sessionId: sessions[project] || "" }),
+            body: JSON.stringify({
+              project,
+              message: text,
+              sessionId: sessions[project] || "",
+              recent,
+              images: images.map(({ mediaType, data }) => ({ mediaType, data })),
+            }),
           }),
       },
       onEvent,
@@ -497,6 +627,9 @@ async function codeRun(text, recover = null) {
   }
   store.remove(PENDING_KEY);
   if (bubble && !bubble.textContent) bubble.remove();
+  const said = bubbles.map((b) => b.textContent).join(" ").trim();
+  if (said) codeLog(project, { r: "assistant", t: said.replace(CAPTURE_RE, "") });
+  for (const b of bubbles) renderCaptures(b);
   scene.stopWorking();
   describeSession();
   activeProject = null;
@@ -520,12 +653,12 @@ function restReply(text) {
   scene.endSpeech();
 }
 
-async function runChat({ text, jobId = null }) {
+async function runChat({ text, jobId = null, images = [] }) {
   if (!jobId && isLimited()) return restReply(text);
   busy = true;
   sendBtn.disabled = true;
-  const userEl = addMsg("user", text);
-  history.push({ role: "user", content: text });
+  const userEl = addUserMsg(text, images);
+  history.push({ role: "user", content: images.length ? `${text} (adjunté ${images.length} imagen/es)` : text });
     const turns = history.slice();
   scene.startThinking();
   const bubble = addMsg("assistant pending");
@@ -568,7 +701,11 @@ async function runChat({ text, jobId = null }) {
             method: "POST",
             headers: jsonHeaders(),
             signal,
-            body: JSON.stringify({ messages: turns, localTime: localTime() }),
+            body: JSON.stringify({
+              messages: turns,
+              localTime: localTime(),
+              images: images.map(({ mediaType, data }) => ({ mediaType, data })),
+            }),
           }),
       },
       (evt) => {
@@ -633,12 +770,14 @@ async function runChat({ text, jobId = null }) {
 
 form.addEventListener("submit", (e) => {
   e.preventDefault();
-  const text = input.value.trim();
-  if (!text || busy) return;
+  if (busy) return;
+  const images = takeAttachments();
+  const text = input.value.trim() || (images.length ? "Mira esta imagen." : "");
+  if (!text) return;
   input.value = "";
   autosize();
-  if (codeMode) codeRun(text);
-  else runChat({ text });
+  if (codeMode) codeRun(text, null, images);
+  else runChat({ text, images });
 });
 
 // Si Android cerró la app mientras Claude respondía o trabajaba, al volver se retoma.

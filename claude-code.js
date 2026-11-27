@@ -53,12 +53,22 @@ function describeTool(block) {
  *   {type: "error", message}
  * Devuelve el proceso, por si hay que detenerlo.
  */
-export function runClaude({ prompt, cwd, args = [], env = {}, onEvent }) {
-  const child = spawn(CLAUDE_BIN, ["-p", prompt, "--output-format", "stream-json", "--verbose", "--include-partial-messages", ...args], {
+export function runClaude({ prompt, cwd, args = [], env = {}, images = [], onEvent }) {
+  // Con imágenes, el mensaje va por la entrada estándar en formato stream-json (texto + imágenes).
+  const withImages = images.length > 0;
+  const head = withImages ? ["-p", "--input-format", "stream-json"] : ["-p", prompt];
+  const child = spawn(CLAUDE_BIN, [...head, "--output-format", "stream-json", "--verbose", "--include-partial-messages", ...args], {
     cwd,
     env: { ...process.env, ...env },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [withImages ? "pipe" : "ignore", "pipe", "pipe"],
   });
+  if (withImages) {
+    const content = [
+      ...images.map((img) => ({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } })),
+      { type: "text", text: prompt },
+    ];
+    child.stdin.end(`${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`);
+  }
   let buffer = "";
   let stderr = "";
   let finished = false;
