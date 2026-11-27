@@ -457,10 +457,11 @@ const SPOTS = {
   couch: { x: 11, y: 64, z: 8, pose: "sit", view: "front", via: [{ x: 26, y: 64 }] },
   shelf: { x: 18, y: 25, z: 0, pose: "stand", view: "back" },
   rug: { x: 44, y: 60, z: 0, pose: "lie" },
+  bed: { x: 73, y: 50, z: 8, pose: "lie", via: [{ x: 56, y: 50 }] },
   center: { x: 58, y: 66, z: 0, pose: "stand", view: "front" },
 };
 const HUB = { x: 52, y: 46 };
-const WANDER = ["desk", "window", "couch", "shelf", "rug"];
+const WANDER = ["desk", "window", "couch", "shelf", "rug", "bed"];
 
 export class Scene {
   constructor(canvas) {
@@ -1129,6 +1130,25 @@ export class Scene {
     );
     add(84, (b) => box(b, 4, 73, 8, 3, 6, 7, M("#e9b44c")));
     add(88, (b) => box(b, 0, 80, 0, 17, 4, 13, sofa));
+
+    // Cama con almohadas y cobija
+    add(118, (b) => {
+      const wood = M("#7a4a33");
+      box(b, 62, 38, 0, 32, 24, 4, wood);
+      box(b, 62, 38, 4, 2, 24, 12, M("#8a5a3b"));
+      box(b, 64, 39, 4, 29, 22, 4, {
+        ...M("#e8e2d6"),
+        topFn: (x, y) => (x >= 92 || y >= 60 ? col("#cfc8ba") : col("#f2efe8")),
+      });
+      box(b, 65, 40, 8, 6, 9, 2, M("#ffffff"));
+      box(b, 65, 51, 8, 6, 9, 2, M("#ffffff"));
+    });
+    add(136, (b) =>
+      box(b, 80, 39, 8, 13, 22, 1.5, {
+        ...M("#5b7bd5"),
+        topFn: (x, y) => (Math.floor((x + y) / 3) % 2 ? col("#6a8be3") : col("#5b7bd5")),
+      }),
+    );
 
     // Lámpara de pie
     add(94, (b) => {
