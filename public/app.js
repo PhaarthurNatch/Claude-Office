@@ -436,7 +436,7 @@ async function codeRun(text, recover = null) {
       }
       toolCount++;
       toolEl.textContent = `› ${ev.label}${toolCount > 1 ? `  (${toolCount} pasos)` : ""}`;
-      setCodeStatus(`Usando ${ev.label}…`);
+      setCodeStatus(`Claude Code está ${ev.label}…`);
       log.scrollTop = log.scrollHeight;
     } else if (ev.type === "text") {
       if (!bubble) bubble = addMsg("assistant");

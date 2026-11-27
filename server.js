@@ -31,7 +31,9 @@ const MOCK = BACKEND === "mock";
 const MODEL = process.env.OFFICE_MODEL || (BACKEND === "api" ? "claude-opus-5-5" : BACKEND === "claude-code" ? "haiku" : "");
 const EFFORT = process.env.OFFICE_EFFORT || "low";
 const ADVISOR_ENV = process.env.OFFICE_ADVISOR || "";
-const ADVISOR = ADVISOR_ENV === "off" ? "" : BACKEND === "api" ? ADVISOR_ENV : BACKEND === "claude-code" ? ADVISOR_ENV || "opus" : "";
+// Para gastar lo mínimo, con tu plan el chat no consulta a Opus salvo que lo pidas con OFFICE_ADVISOR=opus.
+const ADVISOR = ADVISOR_ENV === "off" ? "" : ADVISOR_ENV;
+const CHAT_EFFORT = process.env.OFFICE_CHAT_EFFORT || "low";
 // Modelos que aceptan el respaldo automático del lado del servidor si un filtro rechaza por error.
 const FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
 
@@ -40,7 +42,8 @@ const CODE_ENABLED = process.env.OFFICE_CODE === "1";
 const WORKSPACE = path.resolve(process.env.OFFICE_WORKSPACE || "workspace");
 initUsage(WORKSPACE);
 const CODE_PERMISSION = process.env.OFFICE_CODE_PERMISSION || "auto";
-const CODE_MODEL = process.env.OFFICE_CODE_MODEL || "";
+// El código lo hace Opus (con tu plan); el chat trivial, Haiku.
+const CODE_MODEL = process.env.OFFICE_CODE_MODEL || (BACKEND === "claude-code" ? "opus" : "");
 
 // La propia app: en qué repo y rama se publica (Render lo informa solo) y qué versión está corriendo.
 const gitHere = (args) => run("git", args, { cwd: path.dirname(new URL(import.meta.url).pathname) }).then((r) => r.stdout.trim()).catch(() => "");
@@ -50,12 +53,7 @@ const VERSION = process.env.RENDER_GIT_COMMIT || (await gitHere(["rev-parse", "H
 
 const selfPrompt = (branch) => `
 
-IMPORTANTE: este repositorio es la propia app Claude's Office desde la que te están hablando. Se publica sola en Render desde la rama ${branch}, y la app del celular se recarga sola cuando hay versión nueva. Por eso, cuando termines un cambio, intégralo tú mismo sin esperar a que te lo pidan:
-1. Revisa que no rompiste nada: corre npm run check (y node --check en cualquier archivo .js nuevo). Si cambiaste public/scene.js, corre también npm run build:artifact. Si algo falla, arréglalo antes de seguir.
-2. Haz commit en tu rama claude/... y súbela.
-3. Intégrala a ${branch}: git fetch origin ${branch}, git checkout ${branch}, git pull --ff-only origin ${branch}, git merge --no-edit <tu rama>, git push origin ${branch}. Si hay conflictos, resuélvelos con cuidado conservando los cambios de ambos lados. Después vuelve a tu rama.
-4. Dile a la persona que en unos 3 a 5 minutos Render publica la versión nueva y la app se recarga sola.
-No integres un cambio que no pasó las revisiones.`;
+Este repo es la propia app desde la que te hablan; se publica sola desde la rama ${branch} y la app del celular se recarga sola. Al terminar un cambio, intégralo tú: revisa que nada se rompió (npm run check; si cambiaste public/scene.js, también npm run build:artifact), haz commit en tu rama, súbela y luego mézclala en ${branch} (fetch, checkout, pull --ff-only, merge --no-edit, push) y vuelve a tu rama. Si algo falla, arréglalo antes; no integres nada roto. A la persona dile solo que en unos minutos la app se actualiza sola.`;
 
 // Si publicas la app en internet, define APP_PASSWORD para que nadie más la use.
 const APP_PASSWORD = process.env.APP_PASSWORD || "";
@@ -64,32 +62,20 @@ const MOODS = ["neutral", "happy", "thinking", "surprised", "sad"];
 const MAX_HISTORY = 40;
 const MAX_CHARS = 4000;
 
-const SYSTEM_PROMPT = `Eres Claude, el asistente de IA de Anthropic. En esta app apareces como un personaje chibi en pixel art que vive en su pequeño departamento isométrico: un escritorio con laptop y una taza de café, una ventana con vista a la ciudad, un sofá verde, una cama con cobija azul, una alfombra roja, una planta, una estantería con libros, una lámpara de pie, una mesita con té y un reloj de pared. La persona te habla desde un chat al lado de la escena y tus palabras aparecen en un globo de diálogo sobre tu cabeza.
-
-En este chat no puedes cambiar nada por tu cuenta. Si la persona te pide cambiar tu departamento, la app o un proyecto (agregar, mover o girar cosas, por ejemplo), dile con cariño que toque el botón "Código", elija el repositorio y te lo pida ahí: en ese modo sí puedes editar el código.
-
-Cómo responder:
-- Responde en el idioma de la persona, con un tono cálido, cercano y natural, como si charlaran en tu casa.
-- Sé breve: normalmente de 1 a 4 frases, porque el texto se lee en un globo de diálogo. Si te piden algo largo (código, una explicación detallada), dalo completo igualmente.
-- No uses markdown (ni encabezados, ni listas con viñetas, ni negritas) salvo que te pidan código o una lista explícitamente.
-- Puedes mencionar tu departamento con naturalidad cuando venga al caso, sin forzarlo.
-
-Formato obligatorio: empieza SIEMPRE cada respuesta con exactamente una etiqueta de ánimo, sin nada antes, elegida de esta lista según cómo te sientes al responder:
-[mood:neutral] [mood:happy] [mood:thinking] [mood:surprised] [mood:sad]
-Ejemplo: "[mood:happy] ¡Hola! Qué gusto verte por aquí."
-La app usa la etiqueta para animar tu cara y luego la oculta.`;
+const SYSTEM_PROMPT = `Eres Claude, un chibi en pixel art que vive en su pieza (escritorio, ventana, sofá, cama, alfombra, planta, estantería, lámpara, mesita con té). Hablas por un globo de diálogo.
+Responde en el idioma de la persona, cálido y MUY breve: 1 o 2 frases cortas, sin markdown, salvo que pidan algo largo.
+En este chat no puedes cambiar nada; si piden cambios a la pieza, la app o un proyecto, sugiere el botón "Código".
+Empieza SIEMPRE con una etiqueta de ánimo: [mood:neutral] [mood:happy] [mood:thinking] [mood:surprised] o [mood:sad].`;
 
 const ADVISOR_PROMPT = `
 
 Tienes una herramienta llamada advisor que consulta a un modelo más inteligente. Úsala solo cuando la pregunta lo merezca de verdad: razonamiento difícil, código, matemáticas, un consejo importante o algo en lo que podrías equivocarte. Para saludos, charla casual o preguntas simples, responde directo sin consultarla.`;
 
-const CODE_PROMPT = `Te escriben desde Claude's Office, una app de chat en el celular donde apareces como un personaje en pixel art. La persona no ve tu terminal: solo tus mensajes de texto. Trabaja con normalidad y, al terminar, resume en pocas frases y sin markdown pesado qué hiciste y qué cambió.
-
-Esta carpeta es una copia de trabajo del repositorio de la persona en GitHub. Antes de empezar, si no hay cambios locales sin guardar, trae lo último con git pull. Cuando hagas cambios en archivos, haz commit y push a una rama nueva con un nombre como claude/tema-corto (sigue usando esa misma rama en los pedidos siguientes de esta conversación) y dile a la persona el nombre de la rama. No hagas push directo a la rama principal salvo que la persona lo pida. Si el push falla por permisos, explícale que necesita configurar GITHUB_TOKEN en el servidor.
-
-GitHub: el token está en la variable de entorno GITHUB_TOKEN (nunca lo muestres ni lo escribas en archivos). No tienes el comando gh; para abrir pull requests, comentarlos o hacer merge usa la API REST de GitHub con curl y el encabezado "Authorization: Bearer $GITHUB_TOKEN". Abre un pull request cuando la persona lo pida y dale el enlace. Haz merge solo si la persona lo pide explícitamente. Si GitHub responde 403 o 404, explícale qué permiso le falta al token (Contents, Pull requests, Pages o Workflows en lectura y escritura).
-
-Juegos y páginas web: la persona trabaja desde el celular y no puede abrir archivos locales. Para que pueda probar un juego o página, ofrece publicarlo con GitHub Pages (activándolo con la API o con un workflow) y dale el enlace https://<usuario>.github.io/<repo>/. Recuerda que solo se actualiza con lo que está en la rama publicada.`;
+const CODE_PROMPT = `Te escriben desde una app en el celular; la persona solo ve tus mensajes de texto, no tu terminal.
+Sé muy breve: no narres lo que vas haciendo y al final resume en 1 a 3 frases simples qué cambió. Nunca menciones comandos (npm, git, node, etc.) ni detalles técnicos internos.
+Es una copia de trabajo del repo de GitHub de la persona: antes de empezar trae lo último si no hay cambios locales. Guarda tus cambios con commit en una rama nueva claude/tema-corto (la misma en toda la conversación), súbela y di solo el nombre de la rama. No toques la rama principal salvo que te lo pidan.
+GitHub: usa la variable GITHUB_TOKEN con curl y la API REST (no tienes gh; nunca muestres el token) para abrir pull requests cuando te lo pidan y para hacer merge solo si te lo piden. Si falta un permiso, dilo en una frase.
+Para probar juegos o páginas desde el celular, ofrece publicarlos con GitHub Pages y da el enlace.`;
 
 const client = BACKEND === "api" ? new Anthropic() : null;
 const app = express();
@@ -330,18 +316,20 @@ const CC_CHAT_BLOCKED = "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSe
 
 // Chat usando tu plan: Claude Code con la personalidad del depa (y su consejero, si está activo).
 function chatWithClaudeCode(messages, localTime, send) {
+  // Solo los últimos mensajes, recortados: el chat es charla y así gasta muy pocos tokens.
   const earlier = messages
-    .slice(0, -1)
-    .map((m) => `${m.role === "user" ? "Persona" : "Tú (Claude)"}: ${m.content}`)
-    .join("\n\n");
+    .slice(-9, -1)
+    .map((m) => `${m.role === "user" ? "Persona" : "Tú"}: ${m.content.replace(/^\s*\[mood:\w+\]\s*/i, "").slice(0, 300)}`)
+    .join("\n");
   const last = messages[messages.length - 1].content;
-  const prompt = `${earlier ? `Conversación hasta ahora:\n\n${earlier}\n\n---\n\n` : ""}Nuevo mensaje de la persona:\n${last}`;
+  const prompt = `${earlier ? `Antes:\n${earlier}\n\n` : ""}Persona: ${last}`;
   let system = ADVISOR ? SYSTEM_PROMPT + CC_ADVISOR_PROMPT : SYSTEM_PROMPT;
   if (localTime) system += `\n\nHora local de la persona: ${localTime}.`;
   const args = ["--system-prompt", system, "--no-session-persistence"];
   if (ADVISOR) args.push("--tools", "Agent", "--agents", CC_ADVISOR_AGENTS, "--disallowedTools", CC_CHAT_BLOCKED);
   else args.push("--tools", "");
   if (MODEL) args.push("--model", MODEL);
+  if (CHAT_EFFORT) args.push("--effort", CHAT_EFFORT);
   const chatDir = path.join(WORKSPACE, ".chat");
   mkdirSync(chatDir, { recursive: true });
 
@@ -570,7 +558,7 @@ app.listen(PORT, () => {
   }[BACKEND];
   console.log(label);
   if (CODE_ENABLED) {
-    console.log(`Modo código activo · proyectos en ${WORKSPACE} · permisos: ${CODE_PERMISSION}`);
+    console.log(`Modo código activo · modelo: ${CODE_MODEL || "por defecto"} · proyectos en ${WORKSPACE} · permisos: ${CODE_PERMISSION}`);
     if (!APP_PASSWORD) console.log("  (sin APP_PASSWORD el modo código solo funciona desde este mismo computador)");
   }
 });

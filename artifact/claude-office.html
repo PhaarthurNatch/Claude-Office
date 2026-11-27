@@ -606,7 +606,7 @@ const SPOTS = {
   rug: { x: 44, y: 60, z: 0, pose: "lie" },
   bed: { x: 77, y: 53, z: 8, pose: "lie", bed: true, via: [{ x: 56, y: 52 }] },
   bedside: { x: 76, y: 60, z: 8, pose: "sit", view: "front", via: [{ x: 62, y: 67 }] },
-  plantcare: { x: 18, y: 13, z: 0, pose: "stand", view: "back" },
+  plantcare: { x: 25, y: 7, z: 0, pose: "stand", view: "back", mirror: true }, // a la derecha de la planta, mirándola
   center: { x: 58, y: 66, z: 0, pose: "stand", view: "front" },
 };
 const HUB = { x: 52, y: 46 };
@@ -867,7 +867,7 @@ export class Scene {
               ch.sitT = 0;
             }
             ch.view = spot.view || "front";
-            ch.mirror = false;
+            ch.mirror = Boolean(spot.mirror);
             if (this.mode === "life") this.activityUntil = this.activityDuration(this.activity);
           }
         } else {
@@ -946,14 +946,17 @@ export class Scene {
       const sipping = this.sipping();
       this.spawn("steam", this.head.x + (sipping ? 0 : 3) + (Math.random() - 0.5) * 2, this.head.y + (sipping ? 11 : 14));
     }
-    if (doing === "plant" && Math.random() < dt * 6) {
-      const [px, py] = proj(9 + Math.random() * 3, 9 + Math.random() * 3, 13);
-      this.spawn("drop", px, py);
+    if (doing === "plant" && this.spout && Math.random() < dt * 14) {
+      // el agua sale del pico de la regadera y cae sobre la planta
+      const p = this.spawn("drop", this.spout.x, this.spout.y);
+      p.vx = this.spout.dir * (10 + Math.random() * 8);
+      p.vy = 2 + Math.random() * 4;
     }
     for (const p of this.particles) {
       p.life += dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      if (p.type === "drop") p.vy += 90 * dt; // gravedad
     }
     this.particles = this.particles.filter((p) => p.life < p.max);
   }
@@ -965,13 +968,14 @@ export class Scene {
 
   spawn(type, x, y) {
     const p = { type, x, y, life: 0, vx: 0, vy: 0, max: 1, seed: Math.random() * 10 };
-    if (type === "drop") Object.assign(p, { vy: 22, max: 0.5 });
+    if (type === "drop") Object.assign(p, { vy: 22, max: 0.45 });
     if (type === "heart") Object.assign(p, { vx: (Math.random() - 0.5) * 10, vy: -14 - Math.random() * 6, max: 1.6 });
     if (type === "steam") Object.assign(p, { vy: -5, max: 1.8 });
     if (type === "dust") Object.assign(p, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, max: 4 });
     if (type === "note" || type === "z") Object.assign(p, { vx: 3 + Math.random() * 3, vy: -8, max: 2 });
     if (type === "spark") Object.assign(p, { vx: (Math.random() - 0.5) * 30, vy: -12 - Math.random() * 16, max: 0.8 });
     this.particles.push(p);
+    return p;
   }
 
   onClick(e) {
@@ -1435,6 +1439,9 @@ export class Scene {
     let [fx, fy] = proj(ch.x, ch.y, z);
     if (arm === "jacks" && Math.sin(t * 5) > 0) fy -= 1; // saltito al hacer ejercicio
 
+    // En la cama: solo la cabeza sobre la almohada y el cuerpo tapado hasta el cuello, a lo largo de la cama.
+    if (seat?.bed) return this.drawSleeper(b, act);
+
     let sprite;
     let mirror = false;
     if (seat && seat.pose === "lie") {
@@ -1463,6 +1470,39 @@ export class Scene {
     }
     blit(b, sprite, fx, fy, mirror);
     this.head = { x: Math.round(fx), y: Math.round(fy) - sprite.ay + 3, foot: Math.round(fy) };
+    // Dónde está el pico de la regadera (para que el agua salga de ahí)
+    if (arm === "can") {
+      const SPOUT = { x: 22, y: 16 }; // en la grilla del sprite
+      const x0 = Math.round(fx) - (mirror ? sprite.w - 1 - sprite.ax : sprite.ax);
+      this.spout = { x: x0 + (mirror ? sprite.w - 1 - SPOUT.x : SPOUT.x), y: Math.round(fy) - sprite.ay + SPOUT.y, dir: mirror ? -1 : 1 };
+    } else this.spout = null;
+  }
+
+  drawSleeper(b, act) {
+    const t = this.t;
+    const asleep = Boolean(act?.sleep) || this.daylight() < 0.5;
+    // Cabeza sola (sin cuerpo), acostada con la coronilla hacia la cabecera.
+    const full = buildSprite({ mood: asleep ? "neutral" : "happy", blink: asleep, t });
+    const rows = 19;
+    const head = { g: full.g.slice(0, full.w * rows), w: full.w, h: rows, ax: 0, ay: 0 };
+    const rot = rotateCCW(head);
+    rot.ax = Math.floor(rot.w / 2);
+    rot.ay = Math.floor(rot.h / 2);
+    const HEAD_X = 87.5;
+    const NECK_X = 82;
+    box(b, 83, 43.5, 8, 7, 13, 2, M("#ffffff")); // almohada
+    const [hx, hy] = proj(HEAD_X, 50, 11.5);
+    blit(b, rot, hx, hy, true);
+    // Cuerpo bajo la cobija: un bulto a lo largo de la cama, con el borde de la sábana en el cuello.
+    const breathe = Math.sin(t * 1.6) > 0.4 ? 0.5 : 0;
+    const blanket = M("#5b7bd5");
+    box(b, 64, 42, 8, NECK_X - 64, 16, 3 + breathe, {
+      ...blanket,
+      topFn: (x, y) => (Math.floor((x + y) / 3) % 2 ? col("#6a8be3") : col("#5b7bd5")),
+    });
+    box(b, NECK_X - 2.5, 42, 8, 2.5, 16, 3.3 + breathe, M("#f2efe8")); // doblez de la sábana
+    this.head = { x: Math.round(hx), y: Math.round(hy) - 9, foot: Math.round(hy) + 6 };
+    this.spout = null;
   }
 
   applyLight(b, day) {

@@ -11,13 +11,37 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const localBin = path.join(here, "node_modules", ".bin", process.platform === "win32" ? "claude.cmd" : "claude");
 export const CLAUDE_BIN = process.env.OFFICE_CLAUDE_BIN || (existsSync(localBin) ? localBin : "claude");
 
-// Resume en una línea lo que hace una herramienta, para mostrarlo en la app.
+// Resume en palabras simples lo que hace una herramienta (sin mostrar comandos).
 function describeTool(block) {
   const input = block.input || {};
-  const name = String(block.name || "herramienta").replace(/^mcp__[^_]+__/, "");
-  const target = input.file_path || input.path || input.pattern || input.url || input.description || input.command || "";
-  const short = String(target).split("\n")[0].replace(/^.*[\\/](?=[^\\/]+$)/, "").slice(0, 60);
-  return short ? `${name} · ${short}` : name;
+  const name = String(block.name || "").replace(/^mcp__[^_]+__/, "");
+  const file = String(input.file_path || input.notebook_path || input.path || "").replace(/^.*[\\/]/, "").slice(0, 40);
+  switch (name) {
+    case "Bash":
+    case "PowerShell":
+      return "usando la terminal";
+    case "Edit":
+    case "MultiEdit":
+    case "NotebookEdit":
+      return file ? `editando ${file}` : "editando archivos";
+    case "Write":
+      return file ? `escribiendo ${file}` : "escribiendo un archivo";
+    case "Read":
+      return file ? `leyendo ${file}` : "leyendo archivos";
+    case "Glob":
+    case "Grep":
+      return "buscando en el proyecto";
+    case "WebFetch":
+    case "WebSearch":
+      return "buscando en internet";
+    case "TodoWrite":
+      return "organizando la tarea";
+    case "Agent":
+    case "Task":
+      return "pidiéndole ayuda a un ayudante";
+    default:
+      return "trabajando";
+  }
 }
 
 /**
