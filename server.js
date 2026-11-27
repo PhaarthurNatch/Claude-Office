@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { runClaude } from "./claude-code.js";
+import { getUsage, initUsage } from "./usage.js";
 
 const run = promisify(execFile);
 const PORT = Number(process.env.PORT) || 3000;
@@ -37,6 +38,7 @@ const FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude
 // Modo código: Claude Code trabaja en proyectos dentro de OFFICE_WORKSPACE.
 const CODE_ENABLED = process.env.OFFICE_CODE === "1";
 const WORKSPACE = path.resolve(process.env.OFFICE_WORKSPACE || "workspace");
+initUsage(WORKSPACE);
 const CODE_PERMISSION = process.env.OFFICE_CODE_PERMISSION || "auto";
 const CODE_MODEL = process.env.OFFICE_CODE_MODEL || "";
 
@@ -223,6 +225,7 @@ app.get("/api/status", (_req, res) => {
     code: CODE_ENABLED,
     version: VERSION,
     usage: usageNow(),
+    tokens: getUsage(),
   });
 });
 

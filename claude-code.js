@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { recordRate, recordUsage } from "./usage.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const localBin = path.join(here, "node_modules", ".bin", process.platform === "win32" ? "claude.cmd" : "claude");
@@ -51,6 +52,7 @@ export function runClaude({ prompt, cwd, args = [], env = {}, onEvent }) {
       } catch {
         continue;
       }
+      if (e.type === "rate_limit_event") recordRate(e.rate_limit_info);
       if (e.parent_tool_use_id) continue; // trabajo de ayudantes internos
       if (e.type === "rate_limit_event" && e.rate_limit_info) {
         onEvent({ type: "usage", info: e.rate_limit_info });
@@ -65,6 +67,7 @@ export function runClaude({ prompt, cwd, args = [], env = {}, onEvent }) {
         }
       } else if (e.type === "result") {
         finished = true;
+        recordUsage(e.usage);
         const errors = Array.isArray(e.errors) ? e.errors.map(String).join(" ") : "";
         if (e.is_error && /no conversation found/i.test(errors)) {
           // La sesión anterior ya no existe (por ejemplo, el servidor se reinició): el que llama empieza otra.

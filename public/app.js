@@ -62,7 +62,7 @@ fetch("/api/status")
     serverMode = s.mock ? "demo" : "online";
     codeBtn.hidden = !s.code;
     appVersion = s.version || null;
-    applyUsage(s.usage);
+    applyUsage(s.usage, s.tokens);
     if (s.needsPassword && !password) askPassword();
     renderStatus();
   })
@@ -115,6 +115,7 @@ function addMsg(kind, text = "") {
   return el;
 }
 
+
 function saveHistory() {
   store.set(HISTORY_KEY, JSON.stringify(history.slice(-60)));
 }
@@ -137,7 +138,7 @@ resetBtn.addEventListener("click", () => {
   if (busy) return;
   if (history.length && !confirm("¿Empezar una conversación nueva? Se borrará la actual.")) return;
   history = [];
-  store.remove(HISTORY_KEY);
+    store.remove(HISTORY_KEY);
   log.innerHTML = '<div class="hint">Conversación nueva. ¿De qué hablamos? ✦</div>';
 });
 
@@ -525,7 +526,7 @@ async function runChat({ text, jobId = null }) {
   sendBtn.disabled = true;
   const userEl = addMsg("user", text);
   history.push({ role: "user", content: text });
-  const turns = history.slice();
+    const turns = history.slice();
   scene.startThinking();
   const bubble = addMsg("assistant pending");
   if (jobId) bubble.dataset.note = "retomando la respuesta";
@@ -660,7 +661,7 @@ let reloadNoticeShown = false;
 async function checkVersion() {
   try {
     const s = await (await fetch("/api/status", { cache: "no-store" })).json();
-    applyUsage(s.usage);
+    applyUsage(s.usage, s.tokens);
     if (!appVersion) appVersion = s.version || null;
     else if (s.version && s.version !== appVersion) reloadPending = true;
   } catch {}
@@ -697,7 +698,11 @@ const isLimited = () => usageLimited && (!limitedUntil || limitedUntil * 1000 > 
 const hhmm = (sec) => new Date(sec * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
 const dayHhmm = (sec) => new Date(sec * 1000).toLocaleString("es", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
-function applyUsage(u) {
+const fmtTok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+let lastTokens = null;
+
+function applyUsage(u, tokens) {
+  if (tokens) lastTokens = tokens;
   if (u) store.set(USAGE_KEY, JSON.stringify(u));
   else {
     // El servidor se reinició y aún no sabe: mostrar lo último conocido.
@@ -725,6 +730,10 @@ function applyUsage(u) {
   const detail = [];
   if (u.fiveHour?.resetsAt) detail.push(`5 h se renueva ${hhmm(u.fiveHour.resetsAt)}`);
   if (u.sevenDay?.resetsAt) detail.push(`semana: ${dayHhmm(u.sevenDay.resetsAt)}`);
+  if (lastTokens) detail.push(`tokens hoy ${fmtTok(lastTokens.today)} · semana ${fmtTok(lastTokens.week)}`);
+  // Cuánto queda de contexto en esta conversación (≈ 3,5 caracteres por token, de 200k).
+  const used = Math.ceil(history.reduce((n, m) => n + m.content.replace(MOOD_TAG, "").length, 0) / 3.5);
+  detail.push(`contexto del chat: quedan ~${fmtTok(Math.max(0, 200000 - used))}`);
   document.getElementById("udetail").textContent = detail.join(" · ");
   scene.setOffDuty(isLimited());
 }
@@ -737,7 +746,7 @@ usageEl.addEventListener("click", () => {
 function refreshStatus() {
   fetch("/api/status", { cache: "no-store" })
     .then((r) => r.json())
-    .then((s) => applyUsage(s.usage))
+    .then((s) => applyUsage(s.usage, s.tokens))
     .catch(() => {});
 }
 // Cuando llega la hora de renovarse, vuelve a trabajar.
