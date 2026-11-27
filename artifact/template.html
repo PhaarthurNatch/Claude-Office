@@ -254,6 +254,18 @@ input.addEventListener("keydown", (e) => {
 // un repositorio, le manda tus mensajes y va leyendo lo que hace.
 const CC = "Claude Code Remote";
 const CODE_KEY = "claude-office:code";
+const BLOCKED_KEY = "claude-office:code-blocked";
+const CODE_BLOCKED_MSG = "claude.ai no permite que una página use las herramientas de Claude Code. Para encargar tareas de código, abre Claude Code directo en la app de Claude.";
+let codeBlocked = store.get(BLOCKED_KEY) === "1";
+function markBlocked(e) {
+  if (e?.code !== "blocked_by_policy") return false;
+  codeBlocked = true;
+  store.set(BLOCKED_KEY, "1");
+  setCodeStatus(CODE_BLOCKED_MSG, true);
+  repoSel.disabled = true;
+  newSessBtn.disabled = true;
+  return true;
+}
 const codeBtn = document.getElementById("code");
 const codebar = document.getElementById("codebar");
 const repoSel = document.getElementById("repo");
@@ -308,7 +320,7 @@ const MCP_ERRORS = {
   needs_reauth: `Vuelve a conectar "${CC}" en claude.ai → Ajustes → Conectores.`,
   not_in_manifest: "No diste permiso a esta página para usar Claude Code. Puedes activarlo en el menú de permisos del artifact.",
   approval_required: "Claude Code necesita tu aprobación para esto. Vuelve a intentarlo y acepta el aviso.",
-  blocked_by_policy: "Tu organización no permite usar esta función de Claude Code.",
+  blocked_by_policy: CODE_BLOCKED_MSG,
   selection_required: `Elige qué conector "${CC}" usar en el aviso de claude.ai.`,
   server_unavailable: "Claude Code no respondió. Intenta de nuevo en un momento.",
   not_granted: "Esta vista no permite usar conectores.",
@@ -317,6 +329,12 @@ const MCP_ERRORS = {
 const mcpError = (e) => MCP_ERRORS[e?.code] || (e?.code === "tool_error" ? `Claude Code respondió con un error: ${String(e.message || "").slice(0, 200)}` : "No pude hablar con Claude Code. Intenta de nuevo.");
 
 async function loadRepos() {
+  if (codeBlocked) {
+    setCodeStatus(CODE_BLOCKED_MSG, true);
+    repoSel.disabled = true;
+    newSessBtn.disabled = true;
+    return;
+  }
   if (reposLoaded) return;
   setCodeStatus("Cargando tus repositorios…");
   try {
@@ -340,7 +358,7 @@ async function loadRepos() {
     setCodeStatus(code.session ? "Seguimos en la misma sesión. Escribe la siguiente tarea." : "Escribe una tarea y Claude Code la hará en el repositorio.");
     showSessionLink();
   } catch (e) {
-    setCodeStatus(mcpError(e), true);
+    if (!markBlocked(e)) setCodeStatus(mcpError(e), true);
   }
 }
 
@@ -383,6 +401,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function codeSend(text) {
   if (!mcp) return addMsg("error", "Esta vista no puede usar Claude Code: ábrela desde claude.ai.");
+  if (codeBlocked) return addMsg("error", CODE_BLOCKED_MSG);
   if (!code.repo) {
     await loadRepos();
     if (!code.repo) return addMsg("error", "Elige un repositorio primero.");
@@ -414,6 +433,7 @@ async function codeSend(text) {
     }
   } catch (e) {
     bubble.remove();
+    markBlocked(e);
     addMsg("error", mcpError(e));
     scene.stopWorking();
     scene.fail();
@@ -559,7 +579,8 @@ form.addEventListener("submit", async (e) => {
   const now = new Date().toLocaleString("es", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
   const useAdvisor = !deep && canTools;
   const rules = useAdvisor ? RULES + ADVISOR_RULES : RULES;
-  const turns = [{ role: "user", content: `${rules}\n\nHora local de la persona: ${now}.` }, ...history.slice(-30)];
+  const mode = deep ? "profundo: respondes con el modelo más capaz" : useAdvisor ? "normal: respondes con un modelo rápido y puedes consultar a Opus para lo difícil" : "normal: respondes con un modelo rápido";
+  const turns = [{ role: "user", content: `${rules}\n\nModo actual de la app: ${mode}. Si te preguntan en qué modo estás, dilo con esas palabras.\nHora local de la persona: ${now}.` }, ...history.slice(-30)];
   const opts = { cache: false, modelTier: deep ? "complex" : "quick", onText };
   if (useAdvisor) opts.tools = [advisorTool(history, bubble)];
   let failure = null;
