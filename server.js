@@ -303,8 +303,9 @@ app.post("/api/code/clone", async (req, res) => {
   if (existsSync(dest)) return res.status(409).json({ error: `Ya existe un proyecto llamado ${name}.` });
   mkdirSync(WORKSPACE, { recursive: true });
   // Con GITHUB_TOKEN, git se autentica con un encabezado (no queda en la URL ni en los mensajes).
-  const auth = process.env.GITHUB_TOKEN
-    ? ["-c", `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${process.env.GITHUB_TOKEN}`).toString("base64")}`]
+  const ghToken = (process.env.GITHUB_TOKEN || "").trim();
+  const auth = /^(ghp_|github_pat_|gho_)\S{20,}$/.test(ghToken)
+    ? ["-c", `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${ghToken}`).toString("base64")}`]
     : [];
   try {
     await run("git", [...auth, "clone", "--depth", "50", `https://github.com/${m[1]}/${name}.git`, dest], { timeout: 180000 });
