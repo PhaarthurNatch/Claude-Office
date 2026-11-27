@@ -62,7 +62,9 @@ const ADVISOR_PROMPT = `
 
 Tienes una herramienta llamada advisor que consulta a un modelo más inteligente. Úsala solo cuando la pregunta lo merezca de verdad: razonamiento difícil, código, matemáticas, un consejo importante o algo en lo que podrías equivocarte. Para saludos, charla casual o preguntas simples, responde directo sin consultarla.`;
 
-const CODE_PROMPT = `Te escriben desde Claude's Office, una app de chat en el celular donde apareces como un personaje en pixel art. La persona no ve tu terminal: solo tus mensajes de texto. Trabaja con normalidad y, al terminar, resume en pocas frases y sin markdown pesado qué hiciste y qué cambió.`;
+const CODE_PROMPT = `Te escriben desde Claude's Office, una app de chat en el celular donde apareces como un personaje en pixel art. La persona no ve tu terminal: solo tus mensajes de texto. Trabaja con normalidad y, al terminar, resume en pocas frases y sin markdown pesado qué hiciste y qué cambió.
+
+Esta carpeta es una copia de trabajo del repositorio de la persona en GitHub. Antes de empezar, si no hay cambios locales sin guardar, trae lo último con git pull. Cuando hagas cambios en archivos, haz commit y push a una rama nueva con un nombre como claude/tema-corto (sigue usando esa misma rama en los pedidos siguientes de esta conversación) y dile a la persona el nombre de la rama. No hagas push directo a la rama principal salvo que la persona lo pida. Si el push falla por permisos, explícale que necesita configurar GITHUB_TOKEN en el servidor.`;
 
 const client = BACKEND === "api" ? new Anthropic() : null;
 const app = express();
@@ -293,6 +295,28 @@ app.get("/api/code/projects", (req, res) => {
   res.json({ projects });
 });
 
+const githubToken = () => {
+  const t = (process.env.GITHUB_TOKEN || "").trim();
+  return /^(ghp_|github_pat_|gho_)\S{20,}$/.test(t) ? t : "";
+};
+
+// Tus repos de GitHub (necesita GITHUB_TOKEN), para elegirlos sin pegar enlaces.
+app.get("/api/code/repos", async (req, res) => {
+  if (!codeGuard(req, res)) return;
+  const token = githubToken();
+  if (!token) return res.json({ repos: [], needsToken: true });
+  try {
+    const r = await fetch("https://api.github.com/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator", {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "claude-office" },
+    });
+    if (!r.ok) return res.json({ repos: [], error: r.status === 401 ? "El GITHUB_TOKEN no es válido o expiró." : "GitHub no respondió." });
+    const list = await r.json();
+    res.json({ repos: list.map((x) => ({ fullName: x.full_name, name: x.name, private: x.private })) });
+  } catch {
+    res.json({ repos: [], error: "No pude conectar con GitHub." });
+  }
+});
+
 app.post("/api/code/clone", async (req, res) => {
   if (!codeGuard(req, res)) return;
   const url = String(req.body?.url || "").trim().replace(/\/+$/, "");
@@ -303,8 +327,8 @@ app.post("/api/code/clone", async (req, res) => {
   if (existsSync(dest)) return res.status(409).json({ error: `Ya existe un proyecto llamado ${name}.` });
   mkdirSync(WORKSPACE, { recursive: true });
   // Con GITHUB_TOKEN, git se autentica con un encabezado (no queda en la URL ni en los mensajes).
-  const ghToken = (process.env.GITHUB_TOKEN || "").trim();
-  const auth = /^(ghp_|github_pat_|gho_)\S{20,}$/.test(ghToken)
+  const ghToken = githubToken();
+  const auth = ghToken
     ? ["-c", `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${ghToken}`).toString("base64")}`]
     : [];
   try {

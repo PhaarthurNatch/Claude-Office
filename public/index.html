@@ -33,17 +33,17 @@
         <button id="reset" class="icon-btn" type="button" title="Nueva conversación" aria-label="Nueva conversación">↺</button>
       </header>
       <div id="codebar" class="codebar" hidden>
-        <label for="project">Proyecto</label>
+        <label for="project">Repositorio</label>
         <div class="coderow">
           <select id="project"></select>
           <button id="newsess" class="text-btn" type="button" title="Empezar una sesión nueva de Claude Code en este proyecto">Nueva</button>
           <button id="stop" class="text-btn" type="button" title="Detener lo que está haciendo" hidden>Detener</button>
         </div>
         <form id="cloneform" class="coderow">
-          <input id="cloneurl" type="url" placeholder="https://github.com/usuario/repo" autocomplete="off" />
-          <button class="text-btn" type="submit">Clonar</button>
+          <input id="cloneurl" type="url" placeholder="o pega el enlace de otro repo" autocomplete="off" />
+          <button class="text-btn" type="submit">Agregar</button>
         </form>
-        <div id="codestatus" class="codestatus">Elige un proyecto y escribe una tarea.</div>
+        <div id="codestatus" class="codestatus">Elige un repositorio y escribe una tarea.</div>
       </div>
       <div id="log" class="log" aria-live="polite">
         <div class="hint">Escríbele algo para que venga a conversar contigo. También puedes tocarle. ✦</div>

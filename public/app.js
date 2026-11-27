@@ -184,26 +184,54 @@ async function apiJson(url, options = {}) {
 
 async function loadProjects(select) {
   try {
-    const { projects } = await apiJson("/api/code/projects");
+    const [{ projects }, gh] = await Promise.all([apiJson("/api/code/projects"), apiJson("/api/code/repos").catch(() => ({ repos: [] }))]);
+    const local = new Map(projects.map((p) => [p.name, p]));
     projectSel.replaceChildren();
-    for (const p of projects) {
+    const addOption = (value, label) => {
       const opt = document.createElement("option");
-      opt.value = p.name;
-      opt.textContent = p.busy ? `${p.name} (trabajando…)` : p.name;
+      opt.value = value;
+      opt.textContent = label;
       projectSel.appendChild(opt);
+    };
+    // Tus repos de GitHub: si todavía no están en el servidor, se preparan al usarlos.
+    for (const r of gh.repos || []) {
+      const here = local.get(r.name);
+      addOption(here ? r.name : `gh:${r.fullName}`, `${r.fullName}${here?.busy ? " (trabajando…)" : ""}`);
+      local.delete(r.name);
     }
+    for (const p of local.values()) addOption(p.name, p.busy ? `${p.name} (trabajando…)` : p.name);
     const wanted = select || store.get(PROJECT_KEY);
-    if (wanted && projects.some((p) => p.name === wanted)) projectSel.value = wanted;
-    if (!projects.length) setCodeStatus("Todavía no hay proyectos. Pega el enlace de un repo de GitHub y toca Clonar.");
+    const values = [...projectSel.options].map((o) => o.value);
+    const match = values.find((v) => v === wanted || v.endsWith(`/${wanted}`));
+    if (match) projectSel.value = match;
+    if (!projectSel.options.length) {
+      setCodeStatus(gh.needsToken ? "Pega el enlace de uno de tus repos y toca Agregar. (Con un GITHUB_TOKEN en el servidor, aquí aparecen tus repos solos.)" : gh.error || "No encontré repos.", Boolean(gh.error));
+    } else if (gh.error) setCodeStatus(gh.error, true);
     else describeSession();
   } catch (err) {
     setCodeStatus(err.message, true);
   }
 }
 
+// Si elegiste un repo de GitHub que aún no está en el servidor, lo descarga (no crea una copia en GitHub).
+async function ensureLocal(value) {
+  if (!value.startsWith("gh:")) return value;
+  const fullName = value.slice(3);
+  const name = fullName.split("/")[1];
+  setCodeStatus(`Preparando ${fullName}…`);
+  try {
+    await apiJson("/api/code/clone", { method: "POST", body: JSON.stringify({ url: `https://github.com/${fullName}` }) });
+  } catch (err) {
+    if (!/Ya existe/.test(err.message)) throw err;
+  }
+  await loadProjects(name);
+  return name;
+}
+
 function describeSession() {
-  const p = projectSel.value;
-  if (!p) return;
+  const value = projectSel.value;
+  if (!value) return;
+  const p = value.startsWith("gh:") ? value.split("/")[1] : value;
   store.set(PROJECT_KEY, p);
   setCodeStatus(sessions[p] ? `Seguimos en la misma sesión de ${p}. Escribe la siguiente tarea.` : `Escribe una tarea y Claude Code la hará en ${p}.`);
 }
@@ -230,7 +258,7 @@ cloneForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const url = cloneUrl.value.trim();
   if (!url || busy) return;
-  setCodeStatus("Clonando…");
+  setCodeStatus("Agregando…");
   try {
     const { name } = await apiJson("/api/code/clone", { method: "POST", body: JSON.stringify({ url }) });
     cloneUrl.value = "";
@@ -258,9 +286,15 @@ async function readEvents(res, onEvent) {
 }
 
 async function codeRun(text) {
-  const project = projectSel.value;
-  if (!project) return setCodeStatus("Primero elige o clona un proyecto.", true);
+  if (!projectSel.value) return setCodeStatus("Primero elige un repositorio.", true);
   busy = true;
+  let project;
+  try {
+    project = await ensureLocal(projectSel.value);
+  } catch (err) {
+    busy = false;
+    return setCodeStatus(err.message, true);
+  }
   sendBtn.disabled = true;
   newSessBtn.disabled = true;
   stopBtn.hidden = false;

@@ -35,9 +35,11 @@ Anthropic permite usar el token de tu plan en scripts y servidores propios con e
 
 Con `OFFICE_CODE=1`, aparece el botón **Código** en el chat:
 
-1. Pega el enlace de un repo de GitHub y toca **Clonar** (o pon proyectos en la carpeta `workspace/`).
-2. Elige el proyecto y escribe la tarea. El Claude Code oficial trabaja en esa carpeta: ves cada paso que da y su respuesta, y el personaje se sienta a teclear mientras tanto.
+1. Elige uno de **tus repos de GitHub** en la lista (aparecen solos si el servidor tiene un `GITHUB_TOKEN`), o pega el enlace de un repo y toca **Agregar**.
+2. Escribe la tarea. El Claude Code oficial trabaja en tu repo: ves cada paso que da y su respuesta, y el personaje se sienta a teclear mientras tanto.
 3. Los mensajes siguientes continúan la misma sesión. **Nueva** empieza otra; **Detener** corta lo que está haciendo.
+
+Trabaja sobre **tu repo original**: el servidor descarga tus archivos para poder editarlos (como abrirlos en tu computador; no crea una copia en GitHub) y Claude Code sube los cambios a una **rama nueva** de tu repo (`claude/…`) y te dice su nombre. No toca la rama principal salvo que se lo pidas.
 
 Detalles:
 
