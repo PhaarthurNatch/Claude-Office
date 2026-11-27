@@ -28,6 +28,12 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 "Nunito",system-ui,san
 .btn{height:38px;padding:0 10px;border:1.5px solid var(--border);border-radius:4px;background:var(--bot);color:var(--muted);font:14px var(--pixel);cursor:pointer}
 .btn:hover,.btn:focus-visible{color:var(--ink);border-color:var(--accent)}
 .btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.codebar{display:grid;gap:6px;padding:10px 16px;border-bottom:1px solid var(--border);background:#122029;font:13px var(--pixel);color:var(--muted)}
+.coderow{display:flex;gap:8px}
+.coderow select{flex:1;height:38px;padding:0 8px;border:1.5px solid var(--border);border-radius:4px;background:#0f1a22;color:var(--ink);font:15px "Nunito",system-ui,sans-serif}
+.codestatus{color:var(--ink)}
+.codestatus.warn{color:#ffb3a8}
+.sesslink{color:#9fc3ff}
 .log{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px;display:flex;flex-direction:column;gap:10px}
 .hint{margin:auto 0;text-align:center;color:var(--muted);font:14px var(--pixel)}
 .msg{max-width:85%;padding:9px 13px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;box-shadow:3px 3px 0 var(--shadow)}
@@ -63,9 +69,19 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 "Nunito",system-ui,san
         <div class="name">Claude</div>
         <div id="status" class="status">conectando…</div>
       </div>
+      <button id="code" class="btn" type="button" aria-pressed="false" title="Pedirle a Claude Code que trabaje en uno de tus repositorios" hidden>Código</button>
       <button id="deep" class="btn" type="button" aria-pressed="false" title="Apagado: responde el modelo rápido y consulta a Opus solo si hace falta. Encendido: responde siempre el modelo más capaz.">Profundo</button>
       <button id="reset" class="btn" type="button" title="Empezar una conversación nueva">↺</button>
     </header>
+    <div id="codebar" class="codebar" hidden>
+      <label for="repo">Repositorio</label>
+      <div class="coderow">
+        <select id="repo"><option value="">Cargando…</option></select>
+        <button id="newsess" class="btn" type="button" title="Empezar una sesión nueva de Claude Code">Nueva</button>
+      </div>
+      <div id="codestatus" class="codestatus">Escribe una tarea y Claude Code la hará en el repositorio.</div>
+      <a id="sesslink" class="sesslink" href="https://claude.ai/code" target="_blank" rel="noopener" hidden>Abrir la sesión en Claude Code ↗</a>
+    </div>
     <div id="log" class="log" aria-live="polite">
       <div class="hint">Escríbele algo para que venga a conversar contigo. También puedes tocarle. ✦</div>
     </div>
@@ -233,6 +249,255 @@ input.addEventListener("keydown", (e) => {
   }
 });
 
+// ---------- Modo código: Claude Code en la nube, con tu plan ----------
+// Usa el conector "Claude Code Remote" de claude.ai: crea una sesión de Claude Code sobre
+// un repositorio, le manda tus mensajes y va leyendo lo que hace.
+const CC = "Claude Code Remote";
+const CODE_KEY = "claude-office:code";
+const codeBtn = document.getElementById("code");
+const codebar = document.getElementById("codebar");
+const repoSel = document.getElementById("repo");
+const newSessBtn = document.getElementById("newsess");
+const codeStatus = document.getElementById("codestatus");
+const sessLink = document.getElementById("sesslink");
+let mcp = null;
+let codeMode = false;
+let reposLoaded = false;
+let code = { repo: "", session: "", env: "" };
+try { Object.assign(code, JSON.parse(store.get(CODE_KEY) || "{}")); } catch {}
+const saveCode = () => store.set(CODE_KEY, JSON.stringify(code));
+
+function setCodeStatus(text, warn = false) {
+  codeStatus.textContent = text;
+  codeStatus.className = `codestatus${warn ? " warn" : ""}`;
+}
+function showSessionLink() {
+  sessLink.hidden = !code.session;
+  if (code.session) sessLink.href = `https://claude.ai/code/${encodeURIComponent(code.session)}`;
+}
+
+(window.claude?.use ? window.claude.use("mcp") : Promise.resolve(null)).then((m) => {
+  mcp = m;
+  codeBtn.hidden = !m;
+}).catch(() => {});
+
+// Las respuestas pueden venir como objeto o como texto con JSON dentro.
+function parsePayload(p) {
+  if (typeof p !== "string") return p;
+  try { return JSON.parse(p); } catch {}
+  const i = p.indexOf("{");
+  const j = p.lastIndexOf("}");
+  if (i >= 0 && j > i) { try { return JSON.parse(p.slice(i, j + 1)); } catch {} }
+  return p;
+}
+async function cc(tool, input) {
+  const r = await mcp.callTool(CC, tool, input, { cache: false });
+  return parsePayload(r?.payload ?? r);
+}
+function findSessionId(obj, depth = 0) {
+  if (!obj || depth > 6) return "";
+  if (typeof obj === "string") return /^session_[A-Za-z0-9]+$/.test(obj) ? obj : "";
+  for (const v of Object.values(obj)) {
+    const found = findSessionId(v, depth + 1);
+    if (found) return found;
+  }
+  return "";
+}
+const MCP_ERRORS = {
+  server_not_connected: `Agrega el conector "${CC}" en claude.ai → Ajustes → Conectores.`,
+  needs_reauth: `Vuelve a conectar "${CC}" en claude.ai → Ajustes → Conectores.`,
+  not_in_manifest: "No diste permiso a esta página para usar Claude Code. Puedes activarlo en el menú de permisos del artifact.",
+  approval_required: "Claude Code necesita tu aprobación para esto. Vuelve a intentarlo y acepta el aviso.",
+  blocked_by_policy: "Tu organización no permite usar esta función de Claude Code.",
+  selection_required: `Elige qué conector "${CC}" usar en el aviso de claude.ai.`,
+  server_unavailable: "Claude Code no respondió. Intenta de nuevo en un momento.",
+  not_granted: "Esta vista no permite usar conectores.",
+  capability_disabled: "Esta vista no permite usar conectores.",
+};
+const mcpError = (e) => MCP_ERRORS[e?.code] || (e?.code === "tool_error" ? `Claude Code respondió con un error: ${String(e.message || "").slice(0, 200)}` : "No pude hablar con Claude Code. Intenta de nuevo.");
+
+async function loadRepos() {
+  if (reposLoaded) return;
+  setCodeStatus("Cargando tus repositorios…");
+  try {
+    const res = await cc("list_repos", { limit: 100 });
+    const repos = Array.isArray(res?.repos) ? res.repos : [];
+    repoSel.replaceChildren();
+    if (!repos.length) {
+      setCodeStatus("No encontré repositorios. Conecta GitHub en claude.ai/code.", true);
+      return;
+    }
+    for (const r of repos) {
+      const opt = document.createElement("option");
+      opt.value = String(r.url || "");
+      opt.textContent = String(r.full_name || r.url || "");
+      repoSel.appendChild(opt);
+    }
+    if (code.repo && repos.some((r) => r.url === code.repo)) repoSel.value = code.repo;
+    code.repo = repoSel.value;
+    saveCode();
+    reposLoaded = true;
+    setCodeStatus(code.session ? "Seguimos en la misma sesión. Escribe la siguiente tarea." : "Escribe una tarea y Claude Code la hará en el repositorio.");
+    showSessionLink();
+  } catch (e) {
+    setCodeStatus(mcpError(e), true);
+  }
+}
+
+codeBtn.addEventListener("click", () => {
+  codeMode = !codeMode;
+  codeBtn.setAttribute("aria-pressed", String(codeMode));
+  codebar.hidden = !codeMode;
+  deepBtn.hidden = codeMode;
+  input.placeholder = codeMode ? "¿Qué hacemos en el repo?" : "Escríbele a Claude…";
+  if (codeMode) loadRepos();
+});
+repoSel.addEventListener("change", () => {
+  code.repo = repoSel.value;
+  code.session = "";
+  saveCode();
+  showSessionLink();
+  setCodeStatus("Repositorio cambiado: la próxima tarea abre una sesión nueva.");
+});
+newSessBtn.addEventListener("click", () => {
+  if (busy) return;
+  code.session = "";
+  saveCode();
+  showSessionLink();
+  setCodeStatus("La próxima tarea abre una sesión nueva.");
+});
+
+async function pickEnvironment() {
+  if (code.env) return code.env;
+  try {
+    const res = await cc("list_environments", { limit: 20 });
+    const envs = (Array.isArray(res?.environments) ? res.environments : []).filter((e) => e.state !== "deleted");
+    const env = envs.find((e) => /default/i.test(String(e.name))) || envs[0];
+    code.env = env?.environment_id || "";
+    saveCode();
+  } catch {}
+  return code.env;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function codeSend(text) {
+  if (!mcp) return addMsg("error", "Esta vista no puede usar Claude Code: ábrela desde claude.ai.");
+  if (!code.repo) {
+    await loadRepos();
+    if (!code.repo) return addMsg("error", "Elige un repositorio primero.");
+  }
+  busy = true;
+  sendBtn.disabled = true;
+  newSessBtn.disabled = true;
+  repoSel.disabled = true;
+  addMsg("user", text);
+  const bubble = addMsg("assistant pending");
+  bubble.dataset.note = "abriendo Claude Code";
+  scene.startWorking();
+
+  let cursor = "";
+  try {
+    if (!code.session) {
+      const env = await pickEnvironment();
+      const repoName = repoSel.selectedOptions[0]?.textContent || "repo";
+      const input = { prompt: text, source_url: code.repo, title: `Claude's Office: ${repoName}`.slice(0, 120) };
+      if (env) input.environment_id = env;
+      const res = await cc("create_session", input);
+      code.session = findSessionId(res);
+      saveCode();
+      if (!code.session) throw { code: "tool_error", message: "No recibí el identificador de la sesión." };
+    } else {
+      const last = await cc("list_events", { session_id: code.session, limit: 1 });
+      cursor = (last?.ccr ?? last)?.last_id || "";
+      await cc("send_message", { session_id: code.session, message: text });
+    }
+  } catch (e) {
+    bubble.remove();
+    addMsg("error", mcpError(e));
+    scene.stopWorking();
+    scene.fail();
+    return endCode();
+  }
+  showSessionLink();
+  setCodeStatus("Claude Code está trabajando…");
+  bubble.dataset.note = "trabajando";
+
+  let reply = "";
+  let done = false;
+  const started = Date.now();
+  const seen = new Set();
+  for (let round = 0; !done; round++) {
+    await sleep(round === 0 ? 2500 : 3500);
+    try {
+      const args = { session_id: code.session, kinds: ["assistant", "result"], limit: 100 };
+      if (cursor) args.after_id = cursor;
+      const res = await cc("list_events", args);
+      const page = res?.ccr ?? res;
+      if (page?.last_id) cursor = page.last_id;
+      for (const ev of Array.isArray(page?.data) ? page.data : []) {
+        if (ev.result) {
+          done = true;
+          continue;
+        }
+        const a = ev.assistant;
+        if (!a || seen.has(a.uuid)) continue;
+        seen.add(a.uuid);
+        const inner = a.internal_anthropic_catchall ?? a;
+        if (inner.parent_tool_use_id) continue; // ayudantes internos
+        for (const block of inner.message?.content ?? []) {
+          if (block.type === "text" && block.text?.trim()) {
+            const add = (reply ? "\n\n" : "") + block.text.trim();
+            reply += add;
+            bubble.classList.remove("pending");
+            bubble.textContent = reply;
+            scene.say(add);
+            log.scrollTop = log.scrollHeight;
+          } else if (block.type === "tool_use") {
+            const meta = (inner.tool_use_meta || []).find((m) => m.id === block.id);
+            const name = String(meta?.display_name || block.name || "una herramienta").replace(/^mcp__[^_]+__/, "");
+            setCodeStatus(`Claude Code está usando ${name}…`);
+            if (bubble.classList.contains("pending")) bubble.dataset.note = `usando ${name}`;
+          }
+        }
+      }
+      if (!done && round % 4 === 3) {
+        const s = await cc("get_session", { session_id: code.session });
+        const bucket = String(JSON.stringify(s).match(/"status_bucket":"([^"]+)"/)?.[1] || "");
+        if (/BLOCKED/i.test(bucket)) {
+          setCodeStatus("Claude Code necesita tu aprobación: abre la sesión para responder.", true);
+        } else if (/FAILED/i.test(bucket)) {
+          addMsg("error", "La sesión de Claude Code tuvo un error. Ábrela para ver qué pasó.");
+          done = true;
+        } else if (/COMPLETED|REVIEW_READY/i.test(bucket) && round > 4) {
+          done = true;
+        }
+      }
+    } catch (e) {
+      if (e?.code && !e.retryable && e.code !== "server_unavailable" && e.code !== "upstream_error") {
+        addMsg("error", mcpError(e));
+        break;
+      }
+    }
+    if (Date.now() - started > 45 * 60 * 1000) {
+      addMsg("error", "Sigue trabajando después de 45 minutos. Revisa el avance en la sesión.");
+      break;
+    }
+  }
+  bubble.classList.remove("pending");
+  if (!reply) bubble.textContent = "Listo. Revisa los cambios en la sesión de Claude Code.";
+  setCodeStatus("Listo. Escribe la siguiente tarea o abre la sesión para ver los cambios.");
+  scene.stopWorking();
+  endCode();
+}
+
+function endCode() {
+  busy = false;
+  sendBtn.disabled = false;
+  newSessBtn.disabled = false;
+  repoSel.disabled = false;
+}
+
 const ERRORS = {
   not_granted: "Para conversar, permite que esta página use Claude (lo pregunta la primera vez).",
   sampling_disabled: "Claude no está disponible en esta cuenta.",
@@ -247,6 +512,11 @@ form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = input.value.trim();
   if (!text || busy) return;
+  if (codeMode) {
+    input.value = "";
+    autosize();
+    return codeSend(text);
+  }
   if (!sample) {
     addMsg("error", "Esta página conversa usando tu cuenta de Claude: ábrela desde claude.ai.");
     return;

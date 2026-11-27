@@ -529,7 +529,25 @@ export class Scene {
   // ---------- API pública (usada por app.js) ----------
 
   userTyping() {
-    if (this.mode !== "attend") this.attend();
+    if (this.mode === "wander") this.attend();
+    this.lastInteraction = this.t;
+  }
+
+  // Modo código: se sienta en el escritorio a teclear mientras Claude Code trabaja.
+  startWorking() {
+    this.mode = "work";
+    this.thinking = false;
+    this.speech = { full: "", shown: 0, active: false, done: false, hideAt: 0 };
+    this.goTo("desk");
+    this.lastInteraction = this.t;
+  }
+
+  stopWorking() {
+    this.speech.done = true;
+    if (this.mode === "work") {
+      this.mode = "attend";
+      this.goTo("center");
+    }
     this.lastInteraction = this.t;
   }
 
