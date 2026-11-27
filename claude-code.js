@@ -52,7 +52,9 @@ export function runClaude({ prompt, cwd, args = [], env = {}, onEvent }) {
         continue;
       }
       if (e.parent_tool_use_id) continue; // trabajo de ayudantes internos
-      if (e.type === "system" && e.subtype === "init") {
+      if (e.type === "rate_limit_event" && e.rate_limit_info) {
+        onEvent({ type: "usage", info: e.rate_limit_info });
+      } else if (e.type === "system" && e.subtype === "init") {
         onEvent({ type: "session", id: e.session_id });
       } else if (e.type === "stream_event") {
         const d = e.event?.delta;

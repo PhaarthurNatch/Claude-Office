@@ -20,6 +20,12 @@
 <body>
   <main class="app">
     <section class="stage" aria-label="Departamento de Claude">
+      <button id="usage" class="usage" type="button" hidden aria-label="Uso de tu plan de Claude">
+        <span class="usage-row"><span class="usage-label">5 h</span><span class="bar"><i id="u5"></i></span><b id="u5t">–</b></span>
+        <span class="usage-row"><span class="usage-label">sem</span><span class="bar"><i id="u7"></i></span><b id="u7t">–</b></span>
+        <span id="ulimit" class="usage-note" hidden></span>
+        <span id="udetail" class="usage-note" hidden></span>
+      </button>
       <canvas id="scene"></canvas>
     </section>
     <aside class="chat">

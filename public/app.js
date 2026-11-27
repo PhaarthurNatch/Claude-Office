@@ -55,16 +55,30 @@ if (window.visualViewport) {
 
 // ---------- Estado y contraseña ----------
 
+let serverMode = null; // "online" | "demo" | "offline"
 fetch("/api/status")
   .then((r) => r.json())
   .then((s) => {
-    statusEl.textContent = s.mock ? "modo demo" : s.backend === "claude-code" ? "en línea · con tu plan" : "en línea en su depa";
-    statusEl.className = `status ${s.mock ? "demo" : "online"}`;
+    serverMode = s.mock ? "demo" : "online";
     codeBtn.hidden = !s.code;
     appVersion = s.version || null;
+    applyUsage(s.usage);
     if (s.needsPassword && !password) askPassword();
+    renderStatus();
   })
-  .catch(() => (statusEl.textContent = "sin conexión con el servidor"));
+  .catch(() => {
+    serverMode = "offline";
+    renderStatus();
+  });
+
+// Debajo del nombre se ve lo que está haciendo en su pieza.
+function renderStatus() {
+  if (!serverMode) return;
+  const label = scene.statusLabel();
+  statusEl.textContent = serverMode === "offline" ? "sin conexión con el servidor" : serverMode === "demo" ? `modo demo · ${label}` : label;
+  statusEl.className = `status ${serverMode === "online" ? "online" : "demo"}`;
+}
+setInterval(renderStatus, 1500);
 
 function askPassword(wrong = false) {
   loginError.hidden = !wrong;
@@ -375,6 +389,12 @@ const localTime = () =>
 // ---------- Tareas de código ----------
 
 async function codeRun(text, recover = null) {
+  if (!recover && isLimited()) {
+    addMsg("user", text);
+    const until = limitedUntil ? new Date(limitedUntil * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : "";
+    addMsg("error", `Se acabó el uso de tu plan por ahora${until ? `; se renueva a las ${until}` : ""}. Claude está descansando en su pieza.`);
+    return;
+  }
   let project = recover?.project;
   busy = true;
   if (!project) {
@@ -457,7 +477,10 @@ async function codeRun(text, recover = null) {
     );
     if (!finished) addMsg("error", "Se cortó la conexión. Claude Code sigue trabajando en el servidor; escribe de nuevo para continuar la sesión.");
   } catch (err) {
-    if (err.status === 409 && err.body?.jobId) {
+    if (err.status === 429) {
+      applyUsage(err.body?.usage);
+      addMsg("error", err.message);
+    } else if (err.status === 409 && err.body?.jobId) {
       addMsg("tool", "› Claude Code ya estaba trabajando en este proyecto; te muestro cómo va.");
       try {
         await followJob({ jobId: err.body.jobId }, onEvent, remember);
@@ -476,6 +499,7 @@ async function codeRun(text, recover = null) {
   scene.stopWorking();
   describeSession();
   activeProject = null;
+  refreshStatus();
   busy = false;
   sendBtn.disabled = false;
   newSessBtn.disabled = false;
@@ -484,7 +508,19 @@ async function codeRun(text, recover = null) {
 
 // ---------- Chat ----------
 
+// Sin energía: responde él mismo, sin gastar nada, y sigue con lo suyo.
+function restReply(text) {
+  addMsg("user", text);
+  const until = limitedUntil ? new Date(limitedUntil * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : null;
+  const reply = `Uf, me quedé sin energía por ahora${until ? ` y vuelvo a las ${until}` : ""}. Mientras tanto sigo ${scene.activityLabel()}. ¡Después seguimos!`;
+  addMsg("assistant", reply);
+  scene.setMood("sad");
+  scene.say(reply);
+  scene.endSpeech();
+}
+
 async function runChat({ text, jobId = null }) {
+  if (!jobId && isLimited()) return restReply(text);
   busy = true;
   sendBtn.disabled = true;
   const userEl = addMsg("user", text);
@@ -547,6 +583,16 @@ async function runChat({ text, jobId = null }) {
     );
     if (!finished && !failure) failure = "La conexión se cortó antes de terminar.";
   } catch (err) {
+    if (err.status === 429) {
+      applyUsage(err.body?.usage);
+      userEl.remove();
+      bubble.remove();
+      history.pop();
+      busy = false;
+      sendBtn.disabled = false;
+      store.remove(PENDING_KEY);
+      return restReply(text);
+    }
     if (err.status === 401) {
       password = "";
       store.remove(PASSWORD_KEY);
@@ -580,6 +626,7 @@ async function runChat({ text, jobId = null }) {
 
   busy = false;
   sendBtn.disabled = false;
+  refreshStatus();
   if (!matchMedia("(pointer: coarse)").matches) input.focus();
 }
 
@@ -613,6 +660,7 @@ let reloadNoticeShown = false;
 async function checkVersion() {
   try {
     const s = await (await fetch("/api/status", { cache: "no-store" })).json();
+    applyUsage(s.usage);
     if (!appVersion) appVersion = s.version || null;
     else if (s.version && s.version !== appVersion) reloadPending = true;
   } catch {}
@@ -638,5 +686,68 @@ setInterval(checkVersion, 20000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") checkVersion();
 });
+
+// ---------- Contador de uso del plan ----------
+const usageEl = document.getElementById("usage");
+const USAGE_KEY = "claude-office:usage";
+let limitedUntil = null;
+let usageLimited = false;
+
+const isLimited = () => usageLimited && (!limitedUntil || limitedUntil * 1000 > Date.now());
+const hhmm = (sec) => new Date(sec * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+const dayHhmm = (sec) => new Date(sec * 1000).toLocaleString("es", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+function applyUsage(u) {
+  if (u) store.set(USAGE_KEY, JSON.stringify(u));
+  else {
+    // El servidor se reinició y aún no sabe: mostrar lo último conocido.
+    try {
+      u = JSON.parse(store.get(USAGE_KEY) || "null");
+    } catch {}
+  }
+  if (!u || (!u.fiveHour && !u.sevenDay && !u.limited)) return;
+  usageEl.hidden = false;
+  const setBar = (bar, label, w) => {
+    const pct = w ? Math.round(Math.min(1, w.utilization) * 100) : null;
+    const i = document.getElementById(bar);
+    i.style.width = `${pct ?? 0}%`;
+    i.className = pct >= 85 ? "high" : pct >= 60 ? "mid" : "";
+    document.getElementById(label).textContent = pct === null ? "–" : `${pct}%`;
+  };
+  setBar("u5", "u5t", u.fiveHour);
+  setBar("u7", "u7t", u.sevenDay);
+  usageLimited = Boolean(u.limited);
+  limitedUntil = u.limitedUntil || null;
+  const limitEl = document.getElementById("ulimit");
+  limitEl.hidden = !isLimited();
+  limitEl.textContent = limitedUntil ? `Sin energía · vuelve a las ${hhmm(limitedUntil)}` : "Sin energía por ahora";
+  usageEl.classList.toggle("limited", isLimited());
+  const detail = [];
+  if (u.fiveHour?.resetsAt) detail.push(`5 h se renueva ${hhmm(u.fiveHour.resetsAt)}`);
+  if (u.sevenDay?.resetsAt) detail.push(`semana: ${dayHhmm(u.sevenDay.resetsAt)}`);
+  document.getElementById("udetail").textContent = detail.join(" · ");
+  scene.setOffDuty(isLimited());
+}
+
+usageEl.addEventListener("click", () => {
+  const d = document.getElementById("udetail");
+  d.hidden = !d.hidden || !d.textContent;
+});
+
+function refreshStatus() {
+  fetch("/api/status", { cache: "no-store" })
+    .then((r) => r.json())
+    .then((s) => applyUsage(s.usage))
+    .catch(() => {});
+}
+// Cuando llega la hora de renovarse, vuelve a trabajar.
+setInterval(() => {
+  if (usageLimited && !isLimited()) {
+    usageLimited = false;
+    usageEl.classList.remove("limited");
+    document.getElementById("ulimit").hidden = true;
+    scene.setOffDuty(false);
+  }
+}, 30000);
 
 resumePending();

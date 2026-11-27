@@ -184,8 +184,46 @@ app.get("/api/jobs/:id/events", (req, res) => {
   streamJob(job, res, after);
 });
 
+// ---------- Uso del plan ----------
+// Claude Code informa cuánto llevas usado de tu plan (ventana de 5 horas y semanal).
+let usage = null;
+function noteUsage(info) {
+  const win = (w) => (w ? { utilization: Number(w.utilization) || 0, resetsAt: Number(w.resetsAt) || 0, status: String(w.status || "") } : null);
+  const windows = info.unifiedWindows || {};
+  usage = {
+    fiveHour: win(windows.five_hour),
+    sevenDay: win(windows.seven_day),
+    status: String(info.status || ""),
+    resetsAt: Number(info.resetsAt) || 0,
+    updatedAt: Date.now(),
+  };
+}
+function markLimited() {
+  usage = { ...(usage || {}), status: "rejected", updatedAt: Date.now() };
+}
+function usageNow() {
+  if (!usage) return null;
+  const now = Date.now() / 1000;
+  const windows = [usage.fiveHour, usage.sevenDay].filter(Boolean);
+  const blocked = [usage.status === "rejected" ? { resetsAt: usage.resetsAt } : null, ...windows.filter((w) => w.status === "rejected" || w.utilization >= 1)]
+    .filter(Boolean)
+    .filter((w) => !w.resetsAt || w.resetsAt > now);
+  const limited = blocked.length > 0;
+  const resetsAt = limited ? Math.max(...blocked.map((w) => w.resetsAt || 0)) : 0;
+  return { ...usage, limited, limitedUntil: resetsAt || null };
+}
+const LIMIT_RE = /usage limit|rate limit|límite de uso/i;
+
 app.get("/api/status", (_req, res) => {
-  res.json({ backend: BACKEND, mock: MOCK, model: MODEL || null, needsPassword: Boolean(APP_PASSWORD), code: CODE_ENABLED, version: VERSION });
+  res.json({
+    backend: BACKEND,
+    mock: MOCK,
+    model: MODEL || null,
+    needsPassword: Boolean(APP_PASSWORD),
+    code: CODE_ENABLED,
+    version: VERSION,
+    usage: usageNow(),
+  });
 });
 
 app.post("/api/login", (req, res) => {
@@ -221,6 +259,7 @@ app.post("/api/chat", async (req, res) => {
     return;
   }
   const localTime = typeof req.body?.localTime === "string" ? req.body.localTime.slice(0, 100) : "";
+  if (usageNow()?.limited) return res.status(429).json({ error: "Se acabó el uso de tu plan por ahora.", usage: usageNow() });
   const job = createJob("chat");
   streamJob(job, res);
   const send = job.emit;
@@ -309,12 +348,15 @@ function chatWithClaudeCode(messages, localTime, send) {
     cwd: chatDir,
     args,
     onEvent(ev) {
-      if (ev.type === "text") send({ type: "text", text: ev.text });
+      if (ev.type === "usage") noteUsage(ev.info);
+      else if (ev.type === "text") send({ type: "text", text: ev.text });
       else if (ev.type === "tool") send({ type: "advisor" });
       else if (ev.type === "done") {
+        if (ev.isError && LIMIT_RE.test(ev.result || "")) markLimited();
         if (ev.isError) send({ type: "error", message: ev.result || "Claude Code no pudo responder." });
         else send({ type: "done" });
       } else if (ev.type === "error") {
+        if (LIMIT_RE.test(ev.message)) markLimited();
         send({ type: "error", message: ev.message === "RESUME_FAILED" ? "Claude Code no pudo responder." : ev.message });
       }
     },
@@ -461,6 +503,7 @@ app.post("/api/code/run", (req, res) => {
     return res.status(409).json({ error: "Claude Code ya está trabajando en ese proyecto.", jobId: current && !current.done ? current.id : null });
   }
 
+  if (usageNow()?.limited) return res.status(429).json({ error: "Se acabó el uso de tu plan por ahora: Claude descansa hasta que se renueve.", usage: usageNow() });
   // La tarea es un trabajo: sigue aunque la app se desconecte y se puede retomar.
   const job = createJob("code", { project });
   projectJobs.set(project, job.id);
@@ -485,6 +528,8 @@ app.post("/api/code/run", (req, res) => {
           running.delete(project);
           return start("");
         }
+        if (ev.type === "usage") return noteUsage(ev.info);
+        if ((ev.type === "error" && LIMIT_RE.test(ev.message)) || (ev.type === "done" && ev.isError && LIMIT_RE.test(ev.result || ""))) markLimited();
         if (ev.type === "done" || ev.type === "error") running.delete(project);
         send(ev);
       },

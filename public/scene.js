@@ -234,7 +234,10 @@ export function buildSprite(o = {}) {
   const SX = 1;
   const SY = 3;
   const g = new Uint32Array(W * H);
-  const { view = "front", pose = "stand", frame = 0, mood = "neutral", blink = false, mouth = 0, arm = "none", look = 0, t = 0 } = o;
+  const { view = "front", pose = "stand", frame = 0, mood = "neutral", blink = false, mouth = 0, arm = "none", look = 0, t = 0, sip = false } = o;
+  // Poses con objetos: "book" (leer), "cup" (tomar té), "jacks" (ejercicio), "can" (regar, de espaldas)
+  const holding = arm === "book" || arm === "cup" || arm === "jacks" || arm === "can";
+  const armsUp = arm === "jacks" && Math.sin(t * 5) > 0;
   const back = view === "back";
   const sit = pose === "sit";
   const walk = pose === "walk";
@@ -270,9 +273,13 @@ export function buildSprite(o = {}) {
   if (back && arm === "type") {
     const j = Math.sin(t * 18) > 0 ? 1 : 0;
     for (let y = 16; y <= 18; y++) U(5, y + (y === 18 ? j : 0), PAL.c), U(14, y + (y === 18 ? 1 - j : 0), PAL.c);
+  } else if (arm === "jacks" && armsUp) {
+    // brazos arriba: se dibujan después del torso
+  } else if (arm === "book") {
+    // se dibujan después del torso, sosteniendo el libro
   } else {
     sideArm(5, swing);
-    if (arm === "none" || back) sideArm(14, -swing);
+    if (arm === "none" || (back && arm !== "can")) sideArm(14, -swing);
   }
 
   // Torso
@@ -319,9 +326,54 @@ export function buildSprite(o = {}) {
   U(12 + sway, -2, PAL.h);
   U(13 + sway, -2, PAL.h);
 
+  // Objetos y brazos que van delante del cuerpo
+  if (arm === "jacks" && armsUp) {
+    for (const [x, y] of [[5, 15], [4, 14], [4, 13], [14, 15], [15, 14], [15, 13]]) U(x, y, PAL.c);
+    U(4, 12, PAL.s);
+    U(15, 12, PAL.s);
+  } else if (arm === "jacks") {
+    sideArm(14, 0);
+  }
+  if (arm === "can") {
+    // regadera verde en la mano derecha, vista de espaldas
+    for (const [x, y] of [[14, 16], [15, 16], [16, 16]]) U(x, y, PAL.c);
+    const green = col("#4f9a5c");
+    for (let x = 16; x <= 19; x++) for (let y = 15; y <= 17; y++) U(x, y, green);
+    U(20, 14, green);
+    U(21, 13, green);
+    U(17, 14, col("#3d7d4a"));
+  }
+  if (arm === "book") {
+    for (const [x, y] of [[5, 16], [5, 17], [6, 18], [14, 16], [14, 17], [13, 18]]) U(x, y, PAL.c);
+    const cover = col("#5b7bd5");
+    const page = col("#f6f0e2");
+    const flip = Math.sin(t * 0.9) > 0.92;
+    for (let x = 7; x <= 12; x++) {
+      U(x, 20, cover);
+      for (let y = 18; y <= 19; y++) U(x, y, x === 9 || x === 10 ? col("#cfc6b4") : page);
+    }
+    if (flip) U(11, 17, page), U(12, 17, page);
+    U(6, 19, PAL.s);
+    U(13, 19, PAL.s);
+  }
+
   if (!back) {
     // Brazo derecho según la acción
-    if (arm === "wave") {
+    if (arm === "cup") {
+      const cupCol = col("#f2efe8");
+      const stripe = col("#d97757");
+      if (sip) {
+        U(14, 16, PAL.c);
+        U(13, 15, PAL.c);
+        U(12, 14, PAL.s);
+        for (let x = 9; x <= 11; x++) for (let y = 12; y <= 14; y++) U(x, y, y === 13 ? stripe : cupCol);
+      } else {
+        U(14, 16, PAL.c);
+        U(14, 17, PAL.c);
+        U(14, 18, PAL.s);
+        for (let x = 12; x <= 14; x++) for (let y = 15; y <= 17; y++) U(x, y, y === 16 ? stripe : cupCol);
+      }
+    } else if (arm === "wave") {
       const w = Math.sin(t * 14) > 0 ? 1 : 0;
       U(14, 16, PAL.c);
       U(15, 15, PAL.c);
@@ -340,7 +392,7 @@ export function buildSprite(o = {}) {
       U(15, 16, PAL.c);
       U(16, 15 - up, PAL.c);
       U(17, 14 - up, PAL.s);
-    } else if (arm !== "none") {
+    } else if (arm !== "none" && !holding) {
       sideArm(14, -swing);
     }
 
@@ -351,7 +403,7 @@ export function buildSprite(o = {}) {
       for (const y of rows) U(x, y, PAL.e), U(x + 1, y, PAL.e);
       U(x, rows[0], PAL.w);
     };
-    if (blink) {
+    if (blink || arm === "book" || (arm === "cup" && sip)) {
       for (const x of [le, re]) U(x, 11, PAL.e), U(x + 1, 11, PAL.e);
     } else if (mood === "happy") {
       for (const x of [le, re]) {
@@ -384,7 +436,7 @@ export function buildSprite(o = {}) {
     else if (mood === "sad") mouthPx = [[8, 14], [9, 13], [10, 13], [11, 14]];
     else if (mood === "thinking") mouthPx = [[10, 13], [11, 13]];
     else mouthPx = [[9, 13], [10, 13]];
-    for (const [x, y] of mouthPx) U(x, y, PAL.m);
+    if (!(arm === "cup" && sip)) for (const [x, y] of mouthPx) U(x, y, PAL.m);
     if (mood === "sad") U(17, 6, PAL.d), U(17, 7, PAL.d);
   }
 
@@ -458,10 +510,43 @@ const SPOTS = {
   shelf: { x: 18, y: 25, z: 0, pose: "stand", view: "back" },
   rug: { x: 44, y: 60, z: 0, pose: "lie" },
   bed: { x: 79, y: 53, z: 8, pose: "lie", via: [{ x: 56, y: 52 }] },
+  bedside: { x: 76, y: 60, z: 8, pose: "sit", view: "front", via: [{ x: 62, y: 67 }] },
+  plantcare: { x: 18, y: 13, z: 0, pose: "stand", view: "back" },
   center: { x: 58, y: 66, z: 0, pose: "stand", view: "front" },
 };
 const HUB = { x: 52, y: 46 };
-const WANDER = ["desk", "window", "couch", "shelf", "rug", "bed"];
+
+// Su vida en el cuarto: actividades y en qué lugar las hace.
+const ACTIVITIES = {
+  work: { spot: "desk", label: "trabajando en su escritorio", work: true },
+  window: { spot: "window", label: "mirando por la ventana" },
+  shelf: { spot: "shelf", label: "eligiendo un libro" },
+  plant: { spot: "plantcare", arm: "can", label: "regando la planta" },
+  read: { spot: "couch", arm: "book", label: "leyendo en el sofá" },
+  bedread: { spot: "bedside", arm: "book", label: "leyendo en la cama" },
+  tea: { spot: "couch", arm: "cup", label: "tomando té" },
+  music: { spot: "couch", label: "escuchando música" },
+  daydream: { spot: "rug", label: "soñando despierto" },
+  exercise: { spot: "center", arm: "jacks", label: "haciendo ejercicio" },
+  sleep: { spot: "bed", label: "durmiendo", sleep: true },
+};
+
+// Qué le gusta hacer a cada hora del día (con pesos). Sin energía, no trabaja.
+function routine(hour, offDuty) {
+  let list;
+  if (hour >= 23 || hour < 7) list = [["sleep", 1]];
+  else if (hour < 8.5) list = [["tea", 3], ["exercise", 2], ["window", 2], ["plant", 2]];
+  else if (hour < 12.5) list = [["work", 6], ["window", 1], ["plant", 1], ["shelf", 1], ["tea", 1]];
+  else if (hour < 14) list = [["tea", 3], ["read", 2], ["music", 2], ["daydream", 1]];
+  else if (hour < 18.5) list = [["work", 5], ["shelf", 1], ["window", 1], ["read", 1], ["plant", 1]];
+  else if (hour < 20.5) list = [["exercise", 2], ["read", 2], ["music", 2], ["tea", 1], ["daydream", 1]];
+  else list = [["bedread", 3], ["read", 2], ["tea", 2], ["music", 1], ["daydream", 1]];
+  if (offDuty) {
+    list = list.filter(([a]) => a !== "work");
+    if (!list.length) list = [["read", 2], ["tea", 2], ["daydream", 1], ["music", 1]];
+  }
+  return list;
+}
 
 export class Scene {
   constructor(canvas) {
@@ -474,17 +559,21 @@ export class Scene {
     this.buf = new Buf(LW, LH);
     this.t = 0;
 
-    const start = SPOTS.desk;
+    // Al abrir la app ya está haciendo lo que le toca a esta hora (de noche, durmiendo).
+    this.offDuty = false;
+    this.activity = this.pickActivity();
+    const startName = ACTIVITIES[this.activity].spot;
+    const start = SPOTS[startName];
     this.ch = {
       x: start.x,
       y: start.y,
       path: [],
-      spot: "desk",
-      seat: start,
+      spot: startName,
+      seat: start.pose === "stand" ? null : start,
       sitT: 1,
       arrived: true,
       moving: false,
-      view: "back",
+      view: start.view || "front",
       mirror: false,
       frame: 0,
       frameT: 0,
@@ -492,8 +581,8 @@ export class Scene {
       blink: 0,
       look: 0,
     };
-    this.mode = "wander";
-    this.nextMoveAt = 6;
+    this.mode = "life";
+    this.activityUntil = this.activityDuration(this.activity);
     this.lastInteraction = -999;
     this.mood = "neutral";
     this.moodUntil = 0;
@@ -530,8 +619,44 @@ export class Scene {
   // ---------- API pública (usada por app.js) ----------
 
   userTyping() {
-    if (this.mode === "wander") this.attend();
+    // Sin energía no se levanta a conversar: sigue con lo suyo.
+    if (this.mode === "life" && !this.offDuty) this.attend();
     this.lastInteraction = this.t;
+  }
+
+  // Sin energía (se acabó el uso del plan): no trabaja y se dedica a sus cosas.
+  setOffDuty(off) {
+    if (this.offDuty === off) return;
+    this.offDuty = off;
+    if (off && this.activity === "work") this.activityUntil = 0;
+  }
+
+  // Qué está haciendo ahora, para mostrarlo en la app.
+  statusLabel() {
+    if (this.mode === "work") return "programando";
+    if (this.mode === "attend") return this.thinking ? "pensando" : "conversando contigo";
+    const act = ACTIVITIES[this.activity];
+    return this.ch.arrived ? act.label : "caminando por su pieza";
+  }
+
+  activityLabel() {
+    return ACTIVITIES[this.activity]?.label || "descansando";
+  }
+
+  hourNow() {
+    return this.hour();
+  }
+
+  pickActivity() {
+    const options = routine(this.hour(), this.offDuty);
+    const pool = options.length > 1 ? options.filter(([a]) => a !== this.activity) : options;
+    let r = Math.random() * pool.reduce((sum, [, w]) => sum + w, 0);
+    for (const [name, w] of pool) if ((r -= w) <= 0) return name;
+    return pool[0][0];
+  }
+
+  activityDuration(name) {
+    return (this.t || 0) + (ACTIVITIES[name].sleep ? 90 : 25 + Math.random() * 45);
   }
 
   // Modo código: se sienta en el escritorio a teclear mientras Claude Code trabaja.
@@ -595,6 +720,10 @@ export class Scene {
   // ---------- Movimiento ----------
 
   attend() {
+    // Si estaba durmiendo, se despierta.
+    if (this.mode === "life" && ACTIVITIES[this.activity]?.sleep) {
+      this.emote = { name: "bang", color: col("#ffd36b"), start: this.t, until: this.t + 1.2 };
+    }
     this.mode = "attend";
     this.goTo("center");
   }
@@ -644,7 +773,7 @@ export class Scene {
             }
             ch.view = spot.view || "front";
             ch.mirror = false;
-            if (this.mode === "wander") this.nextMoveAt = t + 8 + Math.random() * 9;
+            if (this.mode === "life") this.activityUntil = this.activityDuration(this.activity);
           }
         } else {
           ch.x += (dx / dist) * step;
@@ -663,15 +792,16 @@ export class Scene {
       ch.sitT = Math.min(1, ch.sitT + dt * 4);
     }
 
-    // Deambular por el depa cuando nadie le habla
-    if (this.mode === "wander" && ch.arrived && t > this.nextMoveAt) {
-      const options = WANDER.filter((s) => s !== ch.spot);
-      this.goTo(options[Math.floor(Math.random() * options.length)]);
+    // Su vida: cuando termina una actividad, elige la siguiente según la hora.
+    if (this.mode === "life" && ch.arrived && t > this.activityUntil) {
+      this.activity = this.pickActivity();
+      this.activityUntil = this.activityDuration(this.activity);
+      this.goTo(ACTIVITIES[this.activity].spot);
     }
     const speaking = this.speech.shown < this.speech.full.length;
     if (this.mode === "attend" && !this.thinking && !speaking && this.speech.done && t - this.lastInteraction > 30) {
-      this.mode = "wander";
-      this.nextMoveAt = t + 1;
+      this.mode = "life";
+      this.activityUntil = 0;
       this.mood = "neutral";
     }
     if (this.speech.done && !speaking && this.moodUntil === Infinity) this.moodUntil = t + 8;
@@ -710,10 +840,20 @@ export class Scene {
       this.spawn("dust", dx, dy);
       this.nextDust = t + 0.3;
     }
-    const resting = ch.arrived && ch.seat && ch.sitT > 0.9 && this.mode === "wander";
-    if (resting && ch.spot === "couch" && Math.random() < dt * 0.7) this.spawn("note", this.head.x + 6, this.head.y);
-    if (resting && ch.spot === "rug" && Math.random() < dt * 0.5) {
+    // Detalles de cada actividad
+    const doing = this.mode === "life" && ch.arrived && (!ch.seat || ch.sitT > 0.9) ? this.activity : null;
+    if (doing === "music" && Math.random() < dt * 0.7) this.spawn("note", this.head.x + 6, this.head.y);
+    if (doing === "sleep" && Math.random() < dt * 0.6) this.spawn("z", this.head.x - 6, this.head.y - 2);
+    if (doing === "daydream" && Math.random() < dt * 0.5) {
       this.spawn(this.daylight() < 0.5 ? "z" : "note", this.head.x - 4, this.head.y - 2);
+    }
+    if (doing === "tea" && Math.random() < dt * 2.5) {
+      const sipping = this.sipping();
+      this.spawn("steam", this.head.x + (sipping ? 0 : 3) + (Math.random() - 0.5) * 2, this.head.y + (sipping ? 11 : 14));
+    }
+    if (doing === "plant" && Math.random() < dt * 6) {
+      const [px, py] = proj(9 + Math.random() * 3, 9 + Math.random() * 3, 13);
+      this.spawn("drop", px, py);
     }
     for (const p of this.particles) {
       p.life += dt;
@@ -723,8 +863,14 @@ export class Scene {
     this.particles = this.particles.filter((p) => p.life < p.max);
   }
 
+  // Tomando té: cada tanto se lleva la taza a la boca.
+  sipping() {
+    return this.t % 6 < 1.4;
+  }
+
   spawn(type, x, y) {
     const p = { type, x, y, life: 0, vx: 0, vy: 0, max: 1, seed: Math.random() * 10 };
+    if (type === "drop") Object.assign(p, { vy: 22, max: 0.5 });
     if (type === "heart") Object.assign(p, { vx: (Math.random() - 0.5) * 10, vy: -14 - Math.random() * 6, max: 1.6 });
     if (type === "steam") Object.assign(p, { vy: -5, max: 1.8 });
     if (type === "dust") Object.assign(p, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, max: 4 });
@@ -1177,7 +1323,9 @@ export class Scene {
     const speaking = this.speech.shown < this.speech.full.length;
     const mood = this.thinking ? "thinking" : this.mood;
     let arm = "none";
+    const act = this.mode === "life" && ch.arrived ? ACTIVITIES[this.activity] : null;
     if (seat === SPOTS.desk) arm = "type";
+    else if (act?.arm && act.spot === ch.spot && (!seat || ch.sitT > 0.9)) arm = act.arm;
     else if (!seat && ch.arrived && this.mode === "attend") {
       if (t < this.wavingUntil) arm = "wave";
       else if (mood === "thinking") arm = "chin";
@@ -1188,12 +1336,13 @@ export class Scene {
       const c = this.speech.full[Math.floor(this.speech.shown)] || " ";
       mouth = /[\p{L}\p{N}]/u.test(c) && Math.sin(t * 17) > -0.2 ? 1 : 0;
     }
-    const [fx, fy] = proj(ch.x, ch.y, z);
+    let [fx, fy] = proj(ch.x, ch.y, z);
+    if (arm === "jacks" && Math.sin(t * 5) > 0) fy -= 1; // saltito al hacer ejercicio
 
     let sprite;
     let mirror = false;
     if (seat && seat.pose === "lie") {
-      sprite = rotateCCW(buildSprite({ mood: "happy", blink: this.daylight() < 0.5, t }));
+      sprite = rotateCCW(buildSprite({ mood: "happy", blink: Boolean(act?.sleep) || this.daylight() < 0.5, t }));
     } else {
       sprite = buildSprite({
         view: seat ? seat.view : ch.view,
@@ -1205,6 +1354,7 @@ export class Scene {
         arm,
         look: ch.moving ? 1 : ch.look,
         t,
+        sip: arm === "cup" && this.sipping(),
       });
       mirror = !seat && ch.mirror;
     }
@@ -1286,6 +1436,8 @@ export class Scene {
       else if (p.type === "spark") glyph(b, "spark", p.x - 1, p.y, col("#ffd36b"));
       else if (p.type === "steam") {
         if (k < 0.8 && bayer(Math.round(p.x), Math.round(p.y)) < 1 - k) b.set(p.x + wob * 0.5, p.y, col("#e8eef5"));
+      } else if (p.type === "drop") {
+        b.set(p.x, p.y, col("#8fd0ff"));
       } else if (p.type === "dust") {
         if (Math.sin(k * Math.PI) > 0.3 && this.daylight() > 0.4) b.set(p.x, p.y, col("#fff3c4"));
       }

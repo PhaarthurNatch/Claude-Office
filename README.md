@@ -10,6 +10,12 @@ Una webapp para conversar con Claude, que aparece como un personaje chibi animad
 - **Respuestas en streaming**, con tu plan de Claude (a través de Claude Code) o con la API de Anthropic.
 - **Modo código**: le pides tareas y **Claude Code** trabaja en tus proyectos mientras el personaje teclea en su escritorio.
 
+## Su vida en la pieza
+
+El chibi sigue una rutina según tu hora local: de noche duerme en su cama, en la mañana toma té, hace ejercicio y riega la planta, trabaja en su escritorio de día, y en la tarde lee, escucha música o sueña despierto en la alfombra. Al abrir la app lo encuentras en lo que esté haciendo; si le escribes, se levanta a conversar (o va al escritorio si le pides una tarea de código) y después vuelve a lo suyo.
+
+**Contador de uso** (arriba a la izquierda): el uso de tu plan en la ventana de 5 horas y en la semana, como lo informa Claude Code. Tócalo para ver cuándo se renueva. Si se acaba, el chibi deja de trabajar y se dedica a sus cosas hasta que se renueve; si le escribes, te dice a qué hora vuelve, sin gastar nada.
+
 ## Cómo correrla
 
 Necesitas Node.js 22 o superior.
