@@ -63,7 +63,15 @@ export function runClaude({ prompt, cwd, args = [], env = {}, onEvent }) {
         }
       } else if (e.type === "result") {
         finished = true;
-        onEvent({ type: "done", sessionId: e.session_id, isError: Boolean(e.is_error), result: typeof e.result === "string" ? e.result : "" });
+        const errors = Array.isArray(e.errors) ? e.errors.map(String).join(" ") : "";
+        if (e.is_error && /no conversation found/i.test(errors)) {
+          // La sesión anterior ya no existe (por ejemplo, el servidor se reinició): el que llama empieza otra.
+          onEvent({ type: "error", message: "RESUME_FAILED" });
+        } else {
+          if (e.is_error) console.error("Claude Code terminó con error:", e.subtype, errors || e.result);
+          const result = typeof e.result === "string" && e.result ? e.result : e.is_error ? errors || `Claude Code terminó con un error (${e.subtype || "desconocido"}).` : "";
+          onEvent({ type: "done", sessionId: e.session_id, isError: Boolean(e.is_error), result });
+        }
       }
     }
   });
@@ -80,6 +88,7 @@ export function runClaude({ prompt, cwd, args = [], env = {}, onEvent }) {
   });
   child.on("close", (code) => {
     if (finished) return;
+    if (stderr.trim()) console.error("Claude Code stderr:", stderr.trim().slice(-1000));
     finished = true;
     onEvent({ type: "error", message: explainFailure(stderr, code) });
   });
