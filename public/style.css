@@ -310,3 +310,7 @@ html, body {
   font: 13px var(--pixel);
 }
 .msg.pending[data-note]::after { content: attr(data-note) "…"; color: var(--muted); font: 14px var(--pixel); }
+
+.tokens { font-family: var(--pixel); font-size: 12px; color: var(--muted); border: 1px solid var(--line, #ffffff22); border-radius: 8px; padding: 2px 7px; white-space: nowrap; }
+.tokens[data-level="mid"] { color: #e9b44c; }
+.tokens[data-level="low"] { color: #e5675b; }

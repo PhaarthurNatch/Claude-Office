@@ -101,7 +101,22 @@ function addMsg(kind, text = "") {
   return el;
 }
 
+// Estimación del contexto usado por la conversación (≈ 3.5 caracteres por token).
+const CONTEXT_LIMIT = 200000;
+const tokensEl = document.getElementById("tokens");
+function updateTokens() {
+  if (!tokensEl) return;
+  const chars = history.reduce((n, m) => n + m.content.replace(MOOD_TAG, "").length, 0);
+  const used = Math.ceil(chars / 3.5);
+  const left = Math.max(0, CONTEXT_LIMIT - used);
+  const fmt = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
+  tokensEl.textContent = `${fmt(left)} tokens`;
+  tokensEl.title = `Contexto restante aprox.: ${left.toLocaleString("es")} de ${CONTEXT_LIMIT.toLocaleString("es")} (usados ~${used.toLocaleString("es")})`;
+  tokensEl.dataset.level = left < CONTEXT_LIMIT * 0.1 ? "low" : left < CONTEXT_LIMIT * 0.3 ? "mid" : "ok";
+}
+
 function saveHistory() {
+  updateTokens();
   store.set(HISTORY_KEY, JSON.stringify(history.slice(-60)));
 }
 
@@ -118,11 +133,13 @@ function restoreHistory() {
   }
 }
 restoreHistory();
+updateTokens();
 
 resetBtn.addEventListener("click", () => {
   if (busy) return;
   if (history.length && !confirm("¿Empezar una conversación nueva? Se borrará la actual.")) return;
   history = [];
+  updateTokens();
   store.remove(HISTORY_KEY);
   log.innerHTML = '<div class="hint">Conversación nueva. ¿De qué hablamos? ✦</div>';
 });
@@ -489,6 +506,7 @@ async function runChat({ text, jobId = null }) {
   sendBtn.disabled = true;
   const userEl = addMsg("user", text);
   history.push({ role: "user", content: text });
+  updateTokens();
   const turns = history.slice();
   scene.startThinking();
   const bubble = addMsg("assistant pending");
