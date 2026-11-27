@@ -457,7 +457,7 @@ const SPOTS = {
   couch: { x: 11, y: 64, z: 8, pose: "sit", view: "front", via: [{ x: 26, y: 64 }] },
   shelf: { x: 18, y: 25, z: 0, pose: "stand", view: "back" },
   rug: { x: 44, y: 60, z: 0, pose: "lie" },
-  bed: { x: 77, y: 53, z: 8, pose: "lie", via: [{ x: 56, y: 52 }] },
+  bed: { x: 77, y: 53, z: 8, pose: "lie", bed: true, via: [{ x: 56, y: 52 }] },
   center: { x: 58, y: 66, z: 0, pose: "stand", view: "front" },
 };
 const HUB = { x: 52, y: 46 };
@@ -825,7 +825,8 @@ export class Scene {
     this.drawFloor(b, day);
 
     const items = this.furnitureItems();
-    items.push({ depth: this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
+    const inBed = this.ch.seat?.bed && this.ch.sitT > 0.5;
+    items.push({ depth: inBed ? 137 : this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
     items.sort((a, c) => a.depth - c.depth);
     for (const it of items) it.draw(b);
 
