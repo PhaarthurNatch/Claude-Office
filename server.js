@@ -40,6 +40,21 @@ const WORKSPACE = path.resolve(process.env.OFFICE_WORKSPACE || "workspace");
 const CODE_PERMISSION = process.env.OFFICE_CODE_PERMISSION || "auto";
 const CODE_MODEL = process.env.OFFICE_CODE_MODEL || "";
 
+// La propia app: en qué repo y rama se publica (Render lo informa solo) y qué versión está corriendo.
+const gitHere = (args) => run("git", args, { cwd: path.dirname(new URL(import.meta.url).pathname) }).then((r) => r.stdout.trim()).catch(() => "");
+const SELF_REPO = (process.env.OFFICE_SELF_REPO || process.env.RENDER_GIT_REPO_SLUG || (await gitHere(["remote", "get-url", "origin"])).replace(/^.*github\.com[/:]/, "").replace(/\.git$/, "")).toLowerCase();
+const SELF_BRANCH = process.env.OFFICE_SELF_BRANCH || process.env.RENDER_GIT_BRANCH || (await gitHere(["rev-parse", "--abbrev-ref", "HEAD"])).replace(/^HEAD$/, "");
+const VERSION = process.env.RENDER_GIT_COMMIT || (await gitHere(["rev-parse", "HEAD"])) || String(Date.now());
+
+const selfPrompt = (branch) => `
+
+IMPORTANTE: este repositorio es la propia app Claude's Office desde la que te están hablando. Se publica sola en Render desde la rama ${branch}, y la app del celular se recarga sola cuando hay versión nueva. Por eso, cuando termines un cambio, intégralo tú mismo sin esperar a que te lo pidan:
+1. Revisa que no rompiste nada: corre npm run check (y node --check en cualquier archivo .js nuevo). Si cambiaste public/scene.js, corre también npm run build:artifact. Si algo falla, arréglalo antes de seguir.
+2. Haz commit en tu rama claude/... y súbela.
+3. Intégrala a ${branch}: git fetch origin ${branch}, git checkout ${branch}, git pull --ff-only origin ${branch}, git merge --no-edit <tu rama>, git push origin ${branch}. Si hay conflictos, resuélvelos con cuidado conservando los cambios de ambos lados. Después vuelve a tu rama.
+4. Dile a la persona que en unos 3 a 5 minutos Render publica la versión nueva y la app se recarga sola.
+No integres un cambio que no pasó las revisiones.`;
+
 // Si publicas la app en internet, define APP_PASSWORD para que nadie más la use.
 const APP_PASSWORD = process.env.APP_PASSWORD || "";
 
@@ -104,7 +119,7 @@ function openStream(res) {
 }
 
 app.get("/api/status", (_req, res) => {
-  res.json({ backend: BACKEND, mock: MOCK, model: MODEL || null, needsPassword: Boolean(APP_PASSWORD), code: CODE_ENABLED });
+  res.json({ backend: BACKEND, mock: MOCK, model: MODEL || null, needsPassword: Boolean(APP_PASSWORD), code: CODE_ENABLED, version: VERSION });
 });
 
 app.post("/api/login", (req, res) => {
@@ -386,8 +401,13 @@ app.post("/api/code/run", (req, res) => {
   if (running.has(project)) return res.status(409).json({ error: "Claude Code ya está trabajando en ese proyecto." });
 
   const send = openStream(res);
-  const start = (resume) => {
-    const args = ["--permission-mode", CODE_PERMISSION, "--append-system-prompt", CODE_PROMPT];
+  // ¿Es el repo de esta misma app? Entonces Claude Code integra sus cambios solo.
+  const isSelf = SELF_REPO && SELF_BRANCH
+    ? gitHere(["-C", dir, "remote", "get-url", "origin"]).then((url) => url.toLowerCase().replace(/\.git$/, "").endsWith(`/${SELF_REPO}`))
+    : Promise.resolve(false);
+  const start = async (resume) => {
+    const prompt = (await isSelf) ? CODE_PROMPT + selfPrompt(SELF_BRANCH) : CODE_PROMPT;
+    const args = ["--permission-mode", CODE_PERMISSION, "--append-system-prompt", prompt];
     if (CODE_MODEL) args.push("--model", CODE_MODEL);
     if (resume) args.push("--resume", resume);
     const child = runClaude({
@@ -407,7 +427,13 @@ app.post("/api/code/run", (req, res) => {
     });
     running.set(project, child);
   };
-  start(sessionId);
+  running.set(project, null); // reservado mientras arranca
+  isSelf.then((self) => self && !sessionId && send({ type: "note", text: "Este es el repo de esta misma app: al terminar, integro el cambio y la app se recarga sola." }));
+  start(sessionId).catch((err) => {
+    running.delete(project);
+    send({ type: "error", message: `No pude iniciar Claude Code: ${err.message}` });
+    res.end();
+  });
   // Si cierras la app, Claude Code sigue trabajando; la próxima tarea continúa la misma sesión.
 });
 

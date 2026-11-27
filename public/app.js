@@ -61,6 +61,7 @@ fetch("/api/status")
     statusEl.textContent = s.mock ? "modo demo" : s.backend === "claude-code" ? "en línea · con tu plan" : "en línea en su depa";
     statusEl.className = `status ${s.mock ? "demo" : "online"}`;
     codeBtn.hidden = !s.code;
+    appVersion = s.version || null;
     if (s.needsPassword && !password) askPassword();
   })
   .catch(() => (statusEl.textContent = "sin conexión con el servidor"));
@@ -490,4 +491,39 @@ form.addEventListener("submit", async (e) => {
   busy = false;
   sendBtn.disabled = false;
   if (!matchMedia("(pointer: coarse)").matches) input.focus();
+});
+
+// ---------- Versión nueva publicada: la app se recarga sola ----------
+// Cuando Claude Code cambia esta misma app y Render publica, aquí se nota el cambio de versión.
+let appVersion = null;
+let reloadPending = false;
+let reloadNoticeShown = false;
+
+async function checkVersion() {
+  try {
+    const s = await (await fetch("/api/status", { cache: "no-store" })).json();
+    if (!appVersion) appVersion = s.version || null;
+    else if (s.version && s.version !== appVersion) reloadPending = true;
+  } catch {}
+  if (reloadPending) maybeReload();
+}
+
+function maybeReload() {
+  // No interrumpir: espera a que no haya una respuesta o tarea en curso ni texto a medio escribir.
+  if (busy || input.value.trim() || document.visibilityState !== "visible") {
+    if (!reloadNoticeShown) {
+      reloadNoticeShown = true;
+      addMsg("tool", "› Hay una versión nueva del depa; se aplica apenas termines.");
+    }
+    return;
+  }
+  addMsg("tool", "› ¡Se publicó una versión nueva del depa! Recargando…");
+  scene.setMood("happy");
+  setTimeout(() => location.reload(), 1800);
+  reloadPending = false;
+}
+
+setInterval(checkVersion, 20000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") checkVersion();
 });
