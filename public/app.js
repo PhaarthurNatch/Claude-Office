@@ -453,6 +453,10 @@ form.addEventListener("submit", async (e) => {
         if (!line.startsWith("data:")) continue;
         const evt = JSON.parse(line.slice(5));
         if (evt.type === "text") handleText(evt.text);
+        else if (evt.type === "advisor") {
+          if (bubble.classList.contains("pending")) bubble.dataset.note = "consultando a Opus";
+          scene.setMood("thinking");
+        }
         else if (evt.type === "refusal") failure = "Claude no pudo responder a este mensaje.";
         else if (evt.type === "error") failure = evt.message;
         else if (evt.type === "done") finished = true;

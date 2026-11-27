@@ -26,9 +26,11 @@ const BACKEND = (() => {
 const MOCK = BACKEND === "mock";
 
 // Con la API: modelo, esfuerzo y consejero opcional. Con Claude Code, OFFICE_MODEL vacío = el modelo por defecto de tu plan.
-const MODEL = process.env.OFFICE_MODEL || (BACKEND === "api" ? "claude-opus-5-5" : "");
+// Con Claude Code (tu plan), por defecto el chat lo responde Haiku y consulta a Opus en lo difícil.
+const MODEL = process.env.OFFICE_MODEL || (BACKEND === "api" ? "claude-opus-5-5" : BACKEND === "claude-code" ? "haiku" : "");
 const EFFORT = process.env.OFFICE_EFFORT || "low";
-const ADVISOR = BACKEND === "api" ? process.env.OFFICE_ADVISOR || "" : "";
+const ADVISOR_ENV = process.env.OFFICE_ADVISOR || "";
+const ADVISOR = ADVISOR_ENV === "off" ? "" : BACKEND === "api" ? ADVISOR_ENV : BACKEND === "claude-code" ? ADVISOR_ENV || "opus" : "";
 // Modelos que aceptan el respaldo automático del lado del servidor si un filtro rechaza por error.
 const FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
 
@@ -188,7 +190,22 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
-// Chat usando tu plan: Claude Code sin herramientas, con la personalidad del depa.
+// El consejero del chat con Claude Code: un agente con un modelo más capaz y sin herramientas.
+const CC_ADVISOR_AGENTS = JSON.stringify({
+  consejero: {
+    description: "Consejero experto con un modelo más inteligente. Úsalo solo para preguntas difíciles: código, matemáticas, razonamiento complejo, datos en los que podrías equivocarte o consejos importantes. Pásale la pregunta con el contexto necesario; te devuelve un consejo breve.",
+    prompt: "Eres el consejero de otro asistente que está conversando con una persona. Dale un consejo breve y preciso (la respuesta correcta, los puntos clave o el código necesario) para que él escriba la respuesta final. No saludes ni le hables a la persona.",
+    model: ADVISOR || "opus",
+    tools: [],
+  },
+});
+const CC_ADVISOR_PROMPT = `
+
+Tienes un agente llamado "consejero" que usa un modelo más inteligente que tú. Consúltalo con la herramienta de agentes (subagent_type "consejero") solo cuando la pregunta lo merezca: código, matemáticas, razonamiento difícil, un consejo importante o algo en lo que podrías equivocarte. Para saludos, charla casual o preguntas simples, responde directo. Si lo consultas, hazlo antes de escribir tu respuesta. Nunca uses otros agentes.`;
+// En el chat nadie debe poder leer archivos ni correr comandos en el servidor, tampoco a través de agentes.
+const CC_CHAT_BLOCKED = "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSearch,NotebookEdit,TodoWrite,PowerShell";
+
+// Chat usando tu plan: Claude Code con la personalidad del depa (y su consejero, si está activo).
 function chatWithClaudeCode(messages, localTime, send, res) {
   const earlier = messages
     .slice(0, -1)
@@ -196,8 +213,11 @@ function chatWithClaudeCode(messages, localTime, send, res) {
     .join("\n\n");
   const last = messages[messages.length - 1].content;
   const prompt = `${earlier ? `Conversación hasta ahora:\n\n${earlier}\n\n---\n\n` : ""}Nuevo mensaje de la persona:\n${last}`;
-  const system = localTime ? `${SYSTEM_PROMPT}\n\nHora local de la persona: ${localTime}.` : SYSTEM_PROMPT;
-  const args = ["--system-prompt", system, "--tools", "", "--no-session-persistence"];
+  let system = ADVISOR ? SYSTEM_PROMPT + CC_ADVISOR_PROMPT : SYSTEM_PROMPT;
+  if (localTime) system += `\n\nHora local de la persona: ${localTime}.`;
+  const args = ["--system-prompt", system, "--no-session-persistence"];
+  if (ADVISOR) args.push("--tools", "Agent", "--agents", CC_ADVISOR_AGENTS, "--disallowedTools", CC_CHAT_BLOCKED);
+  else args.push("--tools", "");
   if (MODEL) args.push("--model", MODEL);
   const chatDir = path.join(WORKSPACE, ".chat");
   mkdirSync(chatDir, { recursive: true });
@@ -208,6 +228,7 @@ function chatWithClaudeCode(messages, localTime, send, res) {
     args,
     onEvent(ev) {
       if (ev.type === "text") send({ type: "text", text: ev.text });
+      else if (ev.type === "tool") send({ type: "advisor" });
       else if (ev.type === "done") {
         if (ev.isError) send({ type: "error", message: ev.result || "Claude Code no pudo responder." });
         else send({ type: "done" });
@@ -402,7 +423,7 @@ app.listen(PORT, () => {
   if (lan.length) console.log(`Desde tu celular (misma red Wi-Fi): ${lan.join("  ")}`);
   if (APP_PASSWORD) console.log("Protegida con contraseña (APP_PASSWORD).");
   const label = {
-    "claude-code": `Con tu plan de Claude (Claude Code)${MODEL ? ` · modelo: ${MODEL}` : ""}`,
+    "claude-code": `Con tu plan de Claude (Claude Code) · chat: ${MODEL || "por defecto"}${ADVISOR ? ` · consejero: ${ADVISOR}` : ""}`,
     api: `Con la API · modelo: ${MODEL} · esfuerzo: ${EFFORT}${ADVISOR ? ` · consejero: ${ADVISOR}` : ""}`,
     mock: "Modo DEMO: respuestas simuladas (falta CLAUDE_CODE_OAUTH_TOKEN o ANTHROPIC_API_KEY).",
   }[BACKEND];

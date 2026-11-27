@@ -27,6 +27,8 @@ La app puede hablar con Claude de dos formas:
 - **Con tu plan de Claude (recomendado, sin pagar aparte).** En un computador con Claude Code corre `npx claude setup-token`, inicia sesión con tu cuenta y copia el token que te muestra (dura un año) en `.env` como `CLAUDE_CODE_OAUTH_TOKEN`. El servidor usa el Claude Code oficial para responder, y el uso cuenta en tu plan. Si ya iniciaste sesión con `claude` en ese computador, basta con `OFFICE_BACKEND=claude-code`.
 - **Con la API de Anthropic** (se paga por uso): pon `ANTHROPIC_API_KEY`.
 
+Con tu plan, el chat lo responde **Haiku** (rápido) y, en preguntas difíciles, consulta a un agente **consejero** con **Opus**; mientras consulta, el chat dice "consultando a Opus…". Se cambia con `OFFICE_MODEL` y `OFFICE_ADVISOR` (`OFFICE_ADVISOR=off` lo apaga). El chat no puede leer archivos ni correr comandos en el servidor; eso es solo del modo código.
+
 Sin ninguna de las dos, arranca en **modo demo** con respuestas simuladas. Las credenciales se quedan en el servidor; el navegador nunca las ve.
 
 Anthropic permite usar el token de tu plan en scripts y servidores propios con el Claude Code oficial, **para tu uso personal**. No compartas el acceso a tu instancia con otras personas: cada quien debe usar su propia cuenta.
