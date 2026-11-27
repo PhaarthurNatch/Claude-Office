@@ -13,3 +13,9 @@ services:
         sync: false # Render te la pedirá al crear el servicio
       - key: APP_PASSWORD
         sync: false # la contraseña para entrar a la app
+      # Barato: responde Haiku y consulta a Opus solo en preguntas difíciles.
+      # Para que responda Opus siempre, cambia OFFICE_MODEL a claude-opus-5-5 y borra OFFICE_ADVISOR.
+      - key: OFFICE_MODEL
+        value: claude-haiku-5-5
+      - key: OFFICE_ADVISOR
+        value: claude-opus-5-5

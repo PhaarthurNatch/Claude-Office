@@ -25,6 +25,17 @@ Si no configuras una API key, la app arranca en **modo demo** con respuestas sim
 
 Tu API key se saca en https://console.anthropic.com. Se queda en el servidor; el navegador nunca la ve.
 
+## Gastar poco: Haiku con Opus de consejero
+
+Alojar la app es gratis, pero cada respuesta de Claude cuesta un poco (se paga por uso en la API de Anthropic). Para que salga casi gratis:
+
+```
+OFFICE_MODEL=claude-haiku-5-5
+OFFICE_ADVISOR=claude-opus-5-5
+```
+
+Así responde Haiku 5.5, que es rápido y muy barato, y solo cuando la pregunta es difícil (código, matemáticas, un consejo importante) le consulta a Opus 5.5. Cada consulta a Opus se cobra a precio de Opus, por eso está limitada a una por mensaje. En la [consola de Anthropic](https://console.anthropic.com) puedes poner un límite de gasto mensual.
+
 ## Usarla en el celular como app
 
 La app es una **PWA**: se instala en la pantalla de inicio con su ícono y se abre a pantalla completa, sin la barra del navegador. Para instalarla, el celular tiene que abrirla desde una dirección **https**, así que lo más práctico es publicarla gratis en internet.
@@ -61,8 +72,9 @@ Así funciona el chat, pero como no es https, el celular no la instala como app 
 | Variable | Por defecto | Para qué sirve |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | — | Tu clave de la API de Anthropic |
-| `CLAUDE_MODEL` | `claude-opus-5-5` | Modelo a usar |
-| `CLAUDE_EFFORT` | `low` | Esfuerzo de razonamiento (`low`, `medium`, `high`). `low` responde más rápido, que es lo mejor para charlar |
+| `OFFICE_MODEL` | `claude-opus-5-5` | Modelo que responde. `claude-haiku-5-5` es mucho más barato |
+| `OFFICE_ADVISOR` | — | Consejero opcional: un modelo más inteligente que el principal consulta solo en preguntas difíciles (ej. `claude-opus-5-5`) |
+| `OFFICE_EFFORT` | `low` | Esfuerzo de razonamiento (`low`, `medium`, `high`). `low` responde más rápido, que es lo mejor para charlar |
 | `PORT` | `3000` | Puerto del servidor |
 | `APP_PASSWORD` | — | Contraseña para entrar. Si la defines, la app la pide antes de dejarte hablar |
 | `MOCK` | — | Ponlo en `1` para forzar el modo demo |

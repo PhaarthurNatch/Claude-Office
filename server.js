@@ -4,10 +4,15 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { networkInterfaces } from "node:os";
 
 const PORT = Number(process.env.PORT) || 3000;
-const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
+const MODEL = process.env.OFFICE_MODEL || "claude-opus-5-5";
 // Chat responde bien con esfuerzo bajo y así las respuestas llegan rápido.
 // Puedes subirlo a "medium" o "high" en .env si quieres respuestas más pensadas.
-const EFFORT = process.env.CLAUDE_EFFORT || "low";
+const EFFORT = process.env.OFFICE_EFFORT || "low";
+// Opcional: un modelo más inteligente al que el modelo principal consulta solo en preguntas difíciles.
+// Ej.: OFFICE_MODEL=claude-haiku-5-5 + OFFICE_ADVISOR=claude-opus-5-5
+const ADVISOR = process.env.OFFICE_ADVISOR || "";
+// Modelos que aceptan el respaldo automático del lado del servidor si un filtro rechaza por error.
+const FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
 const MOCK =
   process.env.MOCK === "1" ||
   !(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
@@ -31,6 +36,10 @@ Formato obligatorio: empieza SIEMPRE cada respuesta con exactamente una etiqueta
 [mood:neutral] [mood:happy] [mood:thinking] [mood:surprised] [mood:sad]
 Ejemplo: "[mood:happy] ¡Hola! Qué gusto verte por aquí."
 La app usa la etiqueta para animar tu cara y luego la oculta.`;
+
+const ADVISOR_PROMPT = `
+
+Tienes una herramienta llamada advisor que consulta a un modelo más inteligente. Úsala solo cuando la pregunta lo merezca de verdad: razonamiento difícil, código, matemáticas, un consejo importante o algo en lo que podrías equivocarte. Para saludos, charla casual o preguntas simples, responde directo sin consultarla.`;
 
 const client = MOCK ? null : new Anthropic();
 const app = express();
@@ -100,21 +109,37 @@ app.post("/api/chat", async (req, res) => {
     return;
   }
 
-  const system = localTime
-    ? `${SYSTEM_PROMPT}\n\nHora local de la persona: ${localTime}.`
-    : SYSTEM_PROMPT;
+  let system = ADVISOR ? SYSTEM_PROMPT + ADVISOR_PROMPT : SYSTEM_PROMPT;
+  if (localTime) system += `\n\nHora local de la persona: ${localTime}.`;
 
-  const stream = client.beta.messages.stream({
+  const params = {
     model: MODEL,
     max_tokens: 16000,
     system,
     messages,
     output_config: { effort: EFFORT },
+    betas: [],
+  };
+  if (FALLBACK_MODELS.has(MODEL)) {
     // Si un clasificador de seguridad rechaza la petición por error,
     // la API la reintenta con un modelo de respaldo en la misma llamada.
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-  });
+    params.betas.push("server-side-fallback-2026-07-01");
+    params.fallbacks = "default";
+  }
+  if (ADVISOR) {
+    params.betas.push("advisor-tool-2026-03-01");
+    params.tools = [
+      {
+        type: "advisor_20260301",
+        name: "advisor",
+        model: ADVISOR,
+        max_uses: 1, // como mucho una consulta por mensaje, para controlar el costo
+        caching: { type: "ephemeral", ttl: "5m" },
+      },
+    ];
+  }
+
+  const stream = client.beta.messages.stream(params);
 
   res.on("close", () => {
     if (!res.writableEnded) stream.abort();
@@ -184,5 +209,9 @@ app.listen(PORT, () => {
     .map((i) => `http://${i.address}:${PORT}`);
   if (lan.length) console.log(`Desde tu celular (misma red Wi-Fi): ${lan.join("  ")}`);
   if (APP_PASSWORD) console.log("Protegida con contraseña (APP_PASSWORD).");
-  console.log(MOCK ? "Modo DEMO (sin API key): respuestas simuladas." : `Modelo: ${MODEL} · esfuerzo: ${EFFORT}`);
+  console.log(
+    MOCK
+      ? "Modo DEMO (sin API key): respuestas simuladas."
+      : `Modelo: ${MODEL} · esfuerzo: ${EFFORT}${ADVISOR ? ` · consejero: ${ADVISOR}` : ""}`,
+  );
 });
