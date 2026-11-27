@@ -33,7 +33,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 "Nunito",system-ui,san
 .msg{max-width:85%;padding:9px 13px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;box-shadow:3px 3px 0 var(--shadow)}
 .msg.user{align-self:flex-end;background:var(--accent);color:#fff}
 .msg.assistant{align-self:flex-start;background:var(--bot)}
-.msg.pending::after{content:"…";animation:blink 1s infinite}
+.msg.pending::after{content:attr(data-note) "…";animation:blink 1s infinite;color:var(--muted);font:14px var(--pixel)}
 .msg.error{align-self:center;background:#4a2226;color:#ffb3a8;font-size:13px;box-shadow:none}
 .msg.failed{opacity:.55}
 @keyframes blink{50%{opacity:.2}}
@@ -63,7 +63,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 "Nunito",system-ui,san
         <div class="name">Claude</div>
         <div id="status" class="status">conectando…</div>
       </div>
-      <button id="deep" class="btn" type="button" aria-pressed="false" title="Respuestas más pensadas, con el modelo más capaz">Profundo</button>
+      <button id="deep" class="btn" type="button" aria-pressed="false" title="Apagado: responde el modelo rápido y consulta a Opus solo si hace falta. Encendido: responde siempre el modelo más capaz.">Profundo</button>
       <button id="reset" class="btn" type="button" title="Empezar una conversación nueva">↺</button>
     </header>
     <div id="log" class="log" aria-live="polite">
@@ -130,11 +130,48 @@ function setStatus(text, on) {
   statusEl.className = `status ${on ? "on" : "off"}`;
 }
 
-(window.claude?.use ? window.claude.use("sample") : Promise.resolve(null)).then((s) => {
+let canTools = false;
+(window.claude?.use ? window.claude.use("sample") : Promise.resolve(null)).then(async (s) => {
   sample = s;
-  if (s) setStatus("en línea en su depa", true);
-  else setStatus("ábrelo en claude.ai para conversar", false);
+  if (!s) return setStatus("ábrelo en claude.ai para conversar", false);
+  const lim = await s.limits().catch(() => null);
+  canTools = Boolean(lim?.tools);
+  setStatus("en línea en su depa", true);
 }).catch(() => setStatus("ábrelo en claude.ai para conversar", false));
+
+// El consejero: en modo normal responde el modelo rápido, y cuando la pregunta es difícil
+// llama a esta herramienta, que le pide consejo al modelo más capaz (Opus) y se lo devuelve.
+const ADVISOR_RULES = `
+
+Tienes una herramienta, consultar_opus, que le pide consejo a un modelo más inteligente que tú. Úsala solo cuando la pregunta lo merezca: código, matemáticas, razonamiento difícil, un consejo importante o datos en los que podrías equivocarte. Para saludos, charla casual o preguntas simples, responde directo sin usarla. Si la usas, hazlo antes de escribir cualquier texto, y después escribe tu respuesta (con su etiqueta de ánimo al principio) usando el consejo.`;
+
+function advisorTool(turns, bubble) {
+  return {
+    name: "consultar_opus",
+    description: "Pide consejo a un modelo más inteligente (Opus) sobre una pregunta difícil. Devuelve el consejo en texto para que tú escribas la respuesta final. Úsala como mucho una vez por mensaje.",
+    inputSchema: {
+      type: "object",
+      properties: { pregunta: { type: "string", description: "Qué necesitas que te aconseje, con el contexto necesario." } },
+      required: ["pregunta"],
+    },
+    async execute(input, ctx) {
+      if (bubble.classList.contains("pending")) bubble.dataset.note = "consultando a Opus";
+      scene.setMood("thinking");
+      const convo = turns.slice(-12).map((m) => `${m.role === "user" ? "Persona" : "Claude"}: ${m.content.replace(MOOD_TAG, "")}`).join("\n");
+      try {
+        const { text } = await sample(
+          `Eres el consejero de otro asistente que está conversando con una persona. Dale un consejo breve y preciso: la respuesta correcta, los puntos clave o el código necesario, para que él escriba la respuesta final. No saludes ni le hables a la persona.\n\nConversación reciente:\n${convo}\n\nLo que pregunta el asistente:\n${String(input?.pregunta ?? "").slice(0, 4000)}`,
+          { modelTier: "complex", cache: false, signal: ctx.signal },
+        );
+        return text.slice(0, 12000);
+      } catch (err) {
+        throw new Error("El consejero no está disponible ahora; responde con lo que sepas.");
+      } finally {
+        delete bubble.dataset.note;
+      }
+    },
+  };
+}
 
 function addMsg(kind, text = "") {
   log.querySelector(".hint")?.remove();
@@ -250,10 +287,14 @@ form.addEventListener("submit", async (e) => {
   };
 
   const now = new Date().toLocaleString("es", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-  const turns = [{ role: "user", content: `${RULES}\n\nHora local de la persona: ${now}.` }, ...history.slice(-30)];
+  const useAdvisor = !deep && canTools;
+  const rules = useAdvisor ? RULES + ADVISOR_RULES : RULES;
+  const turns = [{ role: "user", content: `${rules}\n\nHora local de la persona: ${now}.` }, ...history.slice(-30)];
+  const opts = { cache: false, modelTier: deep ? "complex" : "quick", onText };
+  if (useAdvisor) opts.tools = [advisorTool(history, bubble)];
   let failure = null;
   try {
-    const res = await sample(turns, { cache: false, modelTier: deep ? "complex" : "quick", onText });
+    const res = await sample(turns, opts);
     raw = res.text;
     if (res.truncated) failure = "La respuesta se cortó por largo.";
   } catch (err) {

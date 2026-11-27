@@ -31,7 +31,8 @@ La API de Anthropic se cobra aparte de tu plan de Claude (Pro/Max), así que la 
 
 - Vive en claude.ai, así que no necesitas servidor, hosting ni API key.
 - Habla con Claude usando la cuenta de quien la abre; el uso cuenta en su plan. La primera vez pide permiso.
-- El botón **Profundo** cambia entre respuestas rápidas y el modelo más capaz.
+- Modo normal: responde el modelo rápido y, solo en preguntas difíciles, le pide consejo al más capaz (Opus) con una herramienta de la página, `consultar_opus`.
+- El botón **Profundo** hace que responda siempre el modelo más capaz.
 - Se genera desde el mismo código de la escena: `npm run build:artifact` crea `artifact/claude-office.html` a partir de `artifact/template.html` y `public/scene.js`.
 
 ## Gastar poco: Haiku con Opus de consejero
