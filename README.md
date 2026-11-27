@@ -7,7 +7,8 @@ Una webapp para conversar con Claude, que aparece como un personaje chibi animad
 - **El personaje está vivo**: cuando nadie le habla, pasea por el depa (teclea en la laptop, mira por la ventana, se sienta en el sofá a escuchar música, revisa sus libros). Parpadea, respira y mueve el pelo.
 - **Cuando le escribes**, viene al centro a escucharte, pone cara de pensar mientras espera la respuesta y luego "habla": el texto aparece en un globo de diálogo y la boca se mueve al ritmo de las letras.
 - **Expresiones**: Claude elige un ánimo en cada respuesta (`neutral`, `happy`, `thinking`, `surprised`, `sad`) y la cara cambia en consecuencia (ojitos felices y corazones, signo de exclamación, gota de sudor…).
-- **Respuestas en streaming** desde la API de Anthropic.
+- **Respuestas en streaming**, con tu plan de Claude (a través de Claude Code) o con la API de Anthropic.
+- **Modo código**: le pides tareas y **Claude Code** trabaja en tus proyectos mientras el personaje teclea en su escritorio.
 
 ## Cómo correrla
 
@@ -15,15 +16,35 @@ Necesitas Node.js 22 o superior.
 
 ```bash
 npm install
-cp .env.example .env     # y pon tu ANTHROPIC_API_KEY dentro
+cp .env.example .env     # y pon tus credenciales dentro (ver abajo)
 npm start
 ```
 
 Abre http://localhost:3000.
 
-Si no configuras una API key, la app arranca en **modo demo** con respuestas simuladas, para que puedas ver la escena y la animación igual.
+La app puede hablar con Claude de dos formas:
 
-Tu API key se saca en https://console.anthropic.com. Se queda en el servidor; el navegador nunca la ve.
+- **Con tu plan de Claude (recomendado, sin pagar aparte).** En un computador con Claude Code corre `npx claude setup-token`, inicia sesión con tu cuenta y copia el token que te muestra (dura un año) en `.env` como `CLAUDE_CODE_OAUTH_TOKEN`. El servidor usa el Claude Code oficial para responder, y el uso cuenta en tu plan. Si ya iniciaste sesión con `claude` en ese computador, basta con `OFFICE_BACKEND=claude-code`.
+- **Con la API de Anthropic** (se paga por uso): pon `ANTHROPIC_API_KEY`.
+
+Sin ninguna de las dos, arranca en **modo demo** con respuestas simuladas. Las credenciales se quedan en el servidor; el navegador nunca las ve.
+
+Anthropic permite usar el token de tu plan en scripts y servidores propios con el Claude Code oficial, **para tu uso personal**. No compartas el acceso a tu instancia con otras personas: cada quien debe usar su propia cuenta.
+
+## Modo código: Claude Code desde el chibi
+
+Con `OFFICE_CODE=1`, aparece el botón **Código** en el chat:
+
+1. Pega el enlace de un repo de GitHub y toca **Clonar** (o pon proyectos en la carpeta `workspace/`).
+2. Elige el proyecto y escribe la tarea. El Claude Code oficial trabaja en esa carpeta: ves cada paso que da y su respuesta, y el personaje se sienta a teclear mientras tanto.
+3. Los mensajes siguientes continúan la misma sesión. **Nueva** empieza otra; **Detener** corta lo que está haciendo.
+
+Detalles:
+
+- **Permisos:** por defecto usa el modo `auto` de Claude Code, que aprueba solo las acciones seguras (`OFFICE_CODE_PERMISSION` lo cambia).
+- **Subir cambios a GitHub:** para repos privados o para hacer `push`, pon un `GITHUB_TOKEN` (un token de GitHub con acceso a tus repos). Git lo usa por dentro; no aparece en los mensajes.
+- **Seguridad:** el modo código ejecuta comandos en el servidor, así que sin `APP_PASSWORD` solo funciona desde el mismo computador. Para usarlo desde el celular, define una contraseña.
+- **Si cierras la app:** Claude Code sigue trabajando en el servidor; la próxima tarea continúa la misma sesión.
 
 ## Usarla con tu plan de Claude (sin API key)
 
@@ -33,12 +54,12 @@ La API de Anthropic se cobra aparte de tu plan de Claude (Pro/Max), así que la 
 - Habla con Claude usando la cuenta de quien la abre; el uso cuenta en su plan. La primera vez pide permiso.
 - Modo normal: responde el modelo rápido y, solo en preguntas difíciles, le pide consejo al más capaz (Opus) con una herramienta de la página, `consultar_opus`.
 - El botón **Profundo** hace que responda siempre el modelo más capaz.
-- Botón **Código**: eliges uno de tus repositorios y le pides tareas a **Claude Code** (sesiones en la nube, con tu plan) a través del conector "Claude Code Remote" de claude.ai. Mientras trabaja, el personaje se sienta a teclear; al terminar te cuenta qué hizo y deja un enlace a la sesión.
+- El botón **Código** intenta usar Claude Code a través del conector "Claude Code Remote", pero hoy claude.ai no se lo permite a las páginas, así que muestra un aviso. Para el modo código, usa la versión con servidor (arriba).
 - Se genera desde el mismo código de la escena: `npm run build:artifact` crea `artifact/claude-office.html` a partir de `artifact/template.html` y `public/scene.js`.
 
-## Gastar poco: Haiku con Opus de consejero
+## Con la API: Haiku con Opus de consejero
 
-Alojar la app es gratis, pero cada respuesta de Claude cuesta un poco (se paga por uso en la API de Anthropic). Para que salga casi gratis:
+Si usas la API en vez de tu plan, cada respuesta cuesta un poco. Para que salga casi gratis:
 
 ```
 OFFICE_MODEL=claude-haiku-5-5
@@ -55,15 +76,16 @@ La app es una **PWA**: se instala en la pantalla de inicio con su ícono y se ab
 
 1. Crea una cuenta en https://render.com y conecta tu GitHub.
 2. Haz clic en **New → Blueprint** y elige este repositorio. Render lee el archivo `render.yaml` y lo configura todo.
-3. Te va a pedir dos valores:
-   - `ANTHROPIC_API_KEY`: tu API key.
-   - `APP_PASSWORD`: una contraseña que tú inventas. **No la dejes vacía**: si alguien encuentra la dirección sin contraseña, podría gastar tu API key.
+3. Te va a pedir estos valores:
+   - `CLAUDE_CODE_OAUTH_TOKEN`: el token de tu plan (de `npx claude setup-token`, ver arriba).
+   - `APP_PASSWORD`: una contraseña que tú inventas. **No la dejes vacía**: protege tu plan y el modo código.
+   - `GITHUB_TOKEN`: opcional, para que Claude Code clone repos privados y suba cambios.
 4. Cuando termine, te da una dirección del tipo `https://claude-office-xxxx.onrender.com`.
 5. Ábrela en el celular, escribe la contraseña (se queda guardada) e instálala:
    - **Android (Chrome):** menú ⋮ → **Instalar app** (o "Agregar a la pantalla principal").
    - **iPhone (Safari):** botón Compartir → **Agregar a pantalla de inicio**.
 
-En el plan gratis de Render el servidor se duerme tras un rato sin uso, así que la primera vez que la abras después de una pausa puede tardar alrededor de un minuto en despertar. Cada vez que subas cambios al repo, Render la actualiza sola.
+En el plan gratis de Render el servidor se duerme tras un rato sin uso, así que la primera vez que la abras después de una pausa puede tardar alrededor de un minuto en despertar. Al dormirse también se borran los proyectos clonados (hay que clonarlos de nuevo), y su poca memoria puede quedarse corta para tareas grandes de Claude Code. Para el modo código, lo más cómodo es correr el servidor en tu propio computador o en un plan pagado. Cada vez que subas cambios al repo, Render la actualiza sola.
 
 ### Opción rápida para probar: tu compu y el celular en el mismo Wi-Fi
 
@@ -103,6 +125,7 @@ public/index.html  La página
 public/style.css   Estilos (versión escritorio y móvil)
 public/app.js      El chat: envía mensajes, lee el streaming y le avisa a la escena qué hacer
 public/scene.js    La escena: dibujo del depa, el personaje, sus animaciones y estados
+claude-code.js     Corre el Claude Code oficial (`claude -p`) y traduce lo que hace a eventos para la app
 public/sw.js       Service worker (permite instalarla y abrirla con mala conexión)
 public/manifest.webmanifest, public/icons/   Nombre, colores e íconos de la app instalada
 render.yaml        Configuración para publicarla en Render

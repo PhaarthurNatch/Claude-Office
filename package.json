@@ -18,6 +18,7 @@
   "homepage": "https://github.com/PhaarthurNatch/Claude-Office#readme",
   "type": "module",
   "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.332",
     "@anthropic-ai/sdk": "^1.14.0",
     "express": "^5.3.0"
   },

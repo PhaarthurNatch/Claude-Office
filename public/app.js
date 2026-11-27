@@ -58,8 +58,9 @@ if (window.visualViewport) {
 fetch("/api/status")
   .then((r) => r.json())
   .then((s) => {
-    statusEl.textContent = s.mock ? "modo demo (sin API key)" : "en línea en su depa";
+    statusEl.textContent = s.mock ? "modo demo" : s.backend === "claude-code" ? "en línea · con tu plan" : "en línea en su depa";
     statusEl.className = `status ${s.mock ? "demo" : "online"}`;
+    codeBtn.hidden = !s.code;
     if (s.needsPassword && !password) askPassword();
   })
   .catch(() => (statusEl.textContent = "sin conexión con el servidor"));
@@ -144,10 +145,202 @@ input.addEventListener("keydown", (e) => {
   }
 });
 
+// ---------- Modo código: Claude Code trabajando en tus proyectos ----------
+
+const codeBtn = document.getElementById("code");
+const codebar = document.getElementById("codebar");
+const projectSel = document.getElementById("project");
+const newSessBtn = document.getElementById("newsess");
+const stopBtn = document.getElementById("stop");
+const cloneForm = document.getElementById("cloneform");
+const cloneUrl = document.getElementById("cloneurl");
+const codeStatus = document.getElementById("codestatus");
+const SESS_KEY = "claude-office:code-sessions";
+const PROJECT_KEY = "claude-office:project";
+let codeMode = false;
+let sessions = {};
+try {
+  sessions = JSON.parse(store.get(SESS_KEY) || "{}") || {};
+} catch {}
+const saveSessions = () => store.set(SESS_KEY, JSON.stringify(sessions));
+const jsonHeaders = () => ({ "Content-Type": "application/json", "x-app-password": password });
+
+function setCodeStatus(text, warn = false) {
+  codeStatus.textContent = text;
+  codeStatus.className = `codestatus${warn ? " warn" : ""}`;
+}
+
+async function apiJson(url, options = {}) {
+  const res = await fetch(url, { ...options, headers: jsonHeaders() });
+  if (res.status === 401) {
+    password = "";
+    store.remove(PASSWORD_KEY);
+    askPassword(true);
+  }
+  const body = res.status === 204 ? {} : await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Error del servidor (${res.status})`);
+  return body;
+}
+
+async function loadProjects(select) {
+  try {
+    const { projects } = await apiJson("/api/code/projects");
+    projectSel.replaceChildren();
+    for (const p of projects) {
+      const opt = document.createElement("option");
+      opt.value = p.name;
+      opt.textContent = p.busy ? `${p.name} (trabajando…)` : p.name;
+      projectSel.appendChild(opt);
+    }
+    const wanted = select || store.get(PROJECT_KEY);
+    if (wanted && projects.some((p) => p.name === wanted)) projectSel.value = wanted;
+    if (!projects.length) setCodeStatus("Todavía no hay proyectos. Pega el enlace de un repo de GitHub y toca Clonar.");
+    else describeSession();
+  } catch (err) {
+    setCodeStatus(err.message, true);
+  }
+}
+
+function describeSession() {
+  const p = projectSel.value;
+  if (!p) return;
+  store.set(PROJECT_KEY, p);
+  setCodeStatus(sessions[p] ? `Seguimos en la misma sesión de ${p}. Escribe la siguiente tarea.` : `Escribe una tarea y Claude Code la hará en ${p}.`);
+}
+
+codeBtn.addEventListener("click", () => {
+  codeMode = !codeMode;
+  codeBtn.setAttribute("aria-pressed", String(codeMode));
+  codebar.hidden = !codeMode;
+  input.placeholder = codeMode ? "¿Qué hacemos en el proyecto?" : "Escríbele a Claude…";
+  if (codeMode) loadProjects();
+});
+projectSel.addEventListener("change", describeSession);
+newSessBtn.addEventListener("click", () => {
+  if (busy || !projectSel.value) return;
+  delete sessions[projectSel.value];
+  saveSessions();
+  describeSession();
+});
+stopBtn.addEventListener("click", () => {
+  apiJson("/api/code/stop", { method: "POST", body: JSON.stringify({ project: projectSel.value }) }).catch(() => {});
+  setCodeStatus("Deteniendo…");
+});
+cloneForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const url = cloneUrl.value.trim();
+  if (!url || busy) return;
+  setCodeStatus("Clonando…");
+  try {
+    const { name } = await apiJson("/api/code/clone", { method: "POST", body: JSON.stringify({ url }) });
+    cloneUrl.value = "";
+    await loadProjects(name);
+  } catch (err) {
+    setCodeStatus(err.message, true);
+  }
+});
+
+async function readEvents(res, onEvent) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buffer.indexOf("\n\n")) !== -1) {
+      const line = buffer.slice(0, idx).trim();
+      buffer = buffer.slice(idx + 2);
+      if (line.startsWith("data:")) onEvent(JSON.parse(line.slice(5)));
+    }
+  }
+}
+
+async function codeRun(text) {
+  const project = projectSel.value;
+  if (!project) return setCodeStatus("Primero elige o clona un proyecto.", true);
+  busy = true;
+  sendBtn.disabled = true;
+  newSessBtn.disabled = true;
+  stopBtn.hidden = false;
+  addMsg("user", text);
+  let bubble = addMsg("assistant pending");
+  bubble.dataset.note = "abriendo Claude Code";
+  let toolEl = null;
+  let toolCount = 0;
+  let finished = false;
+  scene.startWorking();
+  setCodeStatus(`Claude Code está trabajando en ${project}…`);
+
+  try {
+    const res = await fetch("/api/code/run", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ project, message: text, sessionId: sessions[project] || "" }),
+    });
+    if (!res.ok || !res.body) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.error || `Error del servidor (${res.status})`);
+    }
+    await readEvents(res, (ev) => {
+      if (ev.type === "session" && ev.id) {
+        sessions[project] = ev.id;
+        saveSessions();
+      } else if (ev.type === "tool") {
+        if (bubble && !bubble.textContent) bubble.remove();
+        bubble = null;
+        if (!toolEl) {
+          toolEl = addMsg("tool");
+          toolCount = 0;
+        }
+        toolCount++;
+        toolEl.textContent = `› ${ev.label}${toolCount > 1 ? `  (${toolCount} pasos)` : ""}`;
+        setCodeStatus(`Usando ${ev.label}…`);
+        log.scrollTop = log.scrollHeight;
+      } else if (ev.type === "text") {
+        if (!bubble) bubble = addMsg("assistant");
+        bubble.classList.remove("pending");
+        bubble.textContent += ev.text;
+        toolEl = null;
+        scene.say(ev.text);
+        log.scrollTop = log.scrollHeight;
+      } else if (ev.type === "note") {
+        addMsg("tool", ev.text);
+      } else if (ev.type === "done") {
+        finished = true;
+        if (ev.sessionId) {
+          sessions[project] = ev.sessionId;
+          saveSessions();
+        }
+        if (ev.isError) addMsg("error", ev.result || "Claude Code terminó con un error.");
+      } else if (ev.type === "error") {
+        finished = true;
+        addMsg("error", ev.message);
+      }
+    });
+    if (!finished) addMsg("error", "Se cortó la conexión. Claude Code sigue trabajando en el servidor; escribe de nuevo para continuar la sesión.");
+  } catch (err) {
+    addMsg("error", err.message || "No pude hablar con el servidor.");
+  }
+  if (bubble && !bubble.textContent) bubble.remove();
+  scene.stopWorking();
+  describeSession();
+  busy = false;
+  sendBtn.disabled = false;
+  newSessBtn.disabled = false;
+  stopBtn.hidden = true;
+}
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = input.value.trim();
   if (!text || busy) return;
+  if (codeMode) {
+    input.value = "";
+    autosize();
+    return codeRun(text);
+  }
   busy = true;
   sendBtn.disabled = true;
   input.value = "";

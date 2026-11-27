@@ -261,3 +261,51 @@ html, body {
   .chat-head { padding-top: 8px; padding-bottom: 8px; }
   .log { padding: 10px; }
 }
+
+/* Modo código */
+.text-btn {
+  height: 38px;
+  padding: 0 10px;
+  border: 1.5px solid var(--border);
+  border-radius: 4px;
+  background: var(--bot);
+  color: var(--muted);
+  font: 14px var(--pixel);
+  cursor: pointer;
+}
+.text-btn:hover { color: var(--ink); border-color: var(--accent); }
+.text-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.text-btn:disabled { opacity: 0.5; cursor: default; }
+.codebar {
+  display: grid;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: #122029;
+  font: 13px var(--pixel);
+  color: var(--muted);
+}
+.coderow { display: flex; gap: 8px; }
+.coderow select,
+.coderow input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 8px;
+  border: 1.5px solid var(--border);
+  border-radius: 4px;
+  background: #0f1a22;
+  color: var(--ink);
+  font: 16px "Nunito", system-ui, sans-serif;
+}
+.codestatus { color: var(--ink); }
+.codestatus.warn { color: #ffb3a8; }
+.msg.tool {
+  align-self: flex-start;
+  padding: 4px 10px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font: 13px var(--pixel);
+}
+.msg.pending[data-note]::after { content: attr(data-note) "…"; color: var(--muted); font: 14px var(--pixel); }
