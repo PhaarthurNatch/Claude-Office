@@ -457,7 +457,7 @@ const SPOTS = {
   couch: { x: 11, y: 64, z: 8, pose: "sit", view: "front", via: [{ x: 26, y: 64 }] },
   shelf: { x: 18, y: 25, z: 0, pose: "stand", view: "back" },
   rug: { x: 44, y: 60, z: 0, pose: "lie" },
-  bed: { x: 73, y: 50, z: 8, pose: "lie", via: [{ x: 56, y: 50 }] },
+  bed: { x: 79, y: 53, z: 8, pose: "lie", via: [{ x: 56, y: 52 }] },
   center: { x: 58, y: 66, z: 0, pose: "stand", view: "front" },
 };
 const HUB = { x: 52, y: 46 };
