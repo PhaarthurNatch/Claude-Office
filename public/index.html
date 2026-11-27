@@ -2,8 +2,17 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>Claude's Office</title>
+  <meta name="description" content="Conversa con Claude en su departamento." />
+  <meta name="theme-color" content="#2a2230" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Claude" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" />
   <link rel="stylesheet" href="style.css" />
@@ -16,20 +25,33 @@
     <aside class="chat">
       <header class="chat-head">
         <div class="avatar" aria-hidden="true"></div>
-        <div>
+        <div class="who">
           <div class="name">Claude</div>
           <div id="status" class="status">conectando…</div>
         </div>
+        <button id="reset" class="icon-btn" type="button" title="Nueva conversación" aria-label="Nueva conversación">↺</button>
       </header>
       <div id="log" class="log" aria-live="polite">
-        <div class="hint">Escríbele algo para que venga a conversar contigo. También puedes hacerle clic. ✦</div>
+        <div class="hint">Escríbele algo para que venga a conversar contigo. También puedes tocarle. ✦</div>
       </div>
       <form id="form" class="composer">
-        <textarea id="input" rows="1" placeholder="Escríbele a Claude…" autocomplete="off"></textarea>
+        <textarea id="input" rows="1" placeholder="Escríbele a Claude…" autocomplete="off" enterkeyhint="send"></textarea>
         <button id="send" type="submit" aria-label="Enviar">➤</button>
       </form>
     </aside>
   </main>
+
+  <dialog id="login" class="login">
+    <form id="login-form" method="dialog">
+      <div class="avatar big" aria-hidden="true"></div>
+      <h1>Toc, toc</h1>
+      <p>El depa de Claude tiene llave. Escribe la contraseña para entrar.</p>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Contraseña" required />
+      <div id="login-error" class="login-error" hidden>Esa no es. Intenta de nuevo.</div>
+      <button type="submit">Entrar</button>
+    </form>
+  </dialog>
+
   <script type="module" src="app.js"></script>
 </body>
 </html>

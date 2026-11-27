@@ -1,0 +1,15 @@
+# Despliegue en Render (https://render.com): New → Blueprint → elige este repo.
+services:
+  - type: web
+    name: claude-office
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: ANTHROPIC_API_KEY
+        sync: false # Render te la pedirá al crear el servicio
+      - key: APP_PASSWORD
+        sync: false # la contraseña para entrar a la app

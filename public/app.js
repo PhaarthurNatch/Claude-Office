@@ -7,18 +7,87 @@ const form = document.getElementById("form");
 const input = document.getElementById("input");
 const sendBtn = document.getElementById("send");
 const statusEl = document.getElementById("status");
+const resetBtn = document.getElementById("reset");
+const loginDialog = document.getElementById("login");
+const loginForm = document.getElementById("login-form");
+const passwordInput = document.getElementById("password");
+const loginError = document.getElementById("login-error");
+
+const HISTORY_KEY = "claude-office:history";
+const PASSWORD_KEY = "claude-office:password";
+const MOOD_TAG = /^\s*\[mood:\s*(\w+)\s*\]\s*/i;
+
+// localStorage puede fallar (modo privado, almacenamiento bloqueado): la app sigue igual sin él.
+const store = {
+  get(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, value); } catch {}
+  },
+  remove(key) {
+    try { localStorage.removeItem(key); } catch {}
+  },
+};
 
 // Historial que se manda al servidor (incluye la etiqueta [mood:...]).
-const history = [];
+let history = [];
 let busy = false;
+let password = store.get(PASSWORD_KEY) || "";
+
+// ---------- Servicio offline / instalación ----------
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+
+// ---------- Teclado en el celular ----------
+// iOS no achica la página al abrir el teclado: ajustamos la altura a la parte visible.
+if (window.visualViewport) {
+  const fit = () => {
+    document.documentElement.style.setProperty("--app-h", `${window.visualViewport.height}px`);
+    window.scrollTo(0, 0);
+    log.scrollTop = log.scrollHeight;
+  };
+  window.visualViewport.addEventListener("resize", fit);
+  fit();
+}
+
+// ---------- Estado y contraseña ----------
 
 fetch("/api/status")
   .then((r) => r.json())
   .then((s) => {
     statusEl.textContent = s.mock ? "modo demo (sin API key)" : "en línea en su depa";
     statusEl.className = `status ${s.mock ? "demo" : "online"}`;
+    if (s.needsPassword && !password) askPassword();
   })
   .catch(() => (statusEl.textContent = "sin conexión con el servidor"));
+
+function askPassword(wrong = false) {
+  loginError.hidden = !wrong;
+  passwordInput.value = "";
+  if (!loginDialog.open) loginDialog.showModal();
+  passwordInput.focus();
+}
+
+loginDialog.addEventListener("cancel", (e) => e.preventDefault()); // no se puede cerrar sin entrar
+
+loginForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const attempt = passwordInput.value;
+  const res = await fetch("/api/login", { method: "POST", headers: { "x-app-password": attempt } }).catch(() => null);
+  if (res && res.ok) {
+    password = attempt;
+    store.set(PASSWORD_KEY, password);
+    loginDialog.close();
+    input.focus();
+  } else {
+    askPassword(true);
+  }
+});
+
+// ---------- Conversación ----------
 
 function addMsg(kind, text = "") {
   log.querySelector(".hint")?.remove();
@@ -29,6 +98,32 @@ function addMsg(kind, text = "") {
   log.scrollTop = log.scrollHeight;
   return el;
 }
+
+function saveHistory() {
+  store.set(HISTORY_KEY, JSON.stringify(history.slice(-60)));
+}
+
+function restoreHistory() {
+  try {
+    const saved = JSON.parse(store.get(HISTORY_KEY) || "[]");
+    if (!Array.isArray(saved)) return;
+    history = saved.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string");
+    // Debe alternar y terminar en respuesta de Claude para poder seguir conversando.
+    while (history.length && history[history.length - 1].role !== "assistant") history.pop();
+    for (const m of history) addMsg(m.role, m.content.replace(MOOD_TAG, ""));
+  } catch {
+    history = [];
+  }
+}
+restoreHistory();
+
+resetBtn.addEventListener("click", () => {
+  if (busy) return;
+  if (history.length && !confirm("¿Empezar una conversación nueva? Se borrará la actual.")) return;
+  history = [];
+  store.remove(HISTORY_KEY);
+  log.innerHTML = '<div class="hint">Conversación nueva. ¿De qué hablamos? ✦</div>';
+});
 
 function autosize() {
   input.style.height = "auto";
@@ -41,7 +136,9 @@ input.addEventListener("input", () => {
 });
 
 input.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+  // En el celular, Enter hace salto de línea y se envía con el botón.
+  const touch = matchMedia("(pointer: coarse)").matches;
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !touch) {
     e.preventDefault();
     form.requestSubmit();
   }
@@ -68,9 +165,8 @@ form.addEventListener("submit", async (e) => {
 
   const handleText = (chunk) => {
     raw += chunk;
-    let visible;
     if (!moodParsed) {
-      const m = raw.match(/^\s*\[mood:\s*(\w+)\s*\]\s*/i);
+      const m = raw.match(MOOD_TAG);
       if (m) {
         scene.setMood(m[1].toLowerCase());
         moodParsed = true;
@@ -80,7 +176,7 @@ form.addEventListener("submit", async (e) => {
         moodParsed = true;
       }
     }
-    visible = raw.replace(/^\s*\[mood:\s*\w+\s*\]\s*/i, "");
+    const visible = raw.replace(MOOD_TAG, "");
     const delta = visible.slice(shownLen);
     if (!delta) return;
     shownLen = visible.length;
@@ -92,7 +188,7 @@ form.addEventListener("submit", async (e) => {
   try {
     const res = await fetch("/api/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-app-password": password },
       body: JSON.stringify({
         messages: history,
         localTime: new Date().toLocaleString("es", {
@@ -104,6 +200,12 @@ form.addEventListener("submit", async (e) => {
         }),
       }),
     });
+    if (res.status === 401) {
+      password = "";
+      store.remove(PASSWORD_KEY);
+      askPassword(true);
+      throw new Error("Necesitas la contraseña para hablar con Claude.");
+    }
     if (!res.ok || !res.body) {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.error || `Error del servidor (${res.status})`);
@@ -135,23 +237,26 @@ form.addEventListener("submit", async (e) => {
   }
 
   bubble.classList.remove("pending");
-  const visible = raw.replace(/^\s*\[mood:\s*\w+\s*\]\s*/i, "").trim();
-  if (failure || !visible) {
+  const visible = raw.replace(MOOD_TAG, "").trim();
+  if (!visible) {
     // Quitamos el turno fallido para que el historial siga alternando usuario/asistente.
-    if (!visible) bubble.remove();
-    else history.push({ role: "assistant", content: raw });
-    if (!visible) {
-      history.pop();
-      userEl.classList.add("failed");
-    }
+    bubble.remove();
+    history.pop();
+    userEl.classList.add("failed");
     addMsg("error", failure || "No llegó respuesta. Intenta de nuevo.");
     scene.fail();
   } else {
     history.push({ role: "assistant", content: raw });
-    scene.endSpeech();
+    saveHistory();
+    if (failure) {
+      addMsg("error", failure);
+      scene.fail();
+    } else {
+      scene.endSpeech();
+    }
   }
 
   busy = false;
   sendBtn.disabled = false;
-  input.focus();
+  if (!matchMedia("(pointer: coarse)").matches) input.focus();
 });

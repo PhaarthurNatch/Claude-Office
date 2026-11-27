@@ -1,5 +1,7 @@
 import express from "express";
 import Anthropic from "@anthropic-ai/sdk";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { networkInterfaces } from "node:os";
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
@@ -10,7 +12,10 @@ const MOCK =
   process.env.MOCK === "1" ||
   !(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
-const MOODS = ["neutral", "happy", "thinking", "surprised", "sad"];
+// Si publicas la app en internet, define APP_PASSWORD para que nadie más gaste tu API key.
+const APP_PASSWORD = process.env.APP_PASSWORD || "";
+
+const MOODS =["neutral", "happy", "thinking", "surprised", "sad"];
 const MAX_HISTORY = 40;
 const MAX_CHARS = 4000;
 
@@ -30,10 +35,28 @@ La app usa la etiqueta para animar tu cara y luego la oculta.`;
 const client = MOCK ? null : new Anthropic();
 const app = express();
 app.use(express.json({ limit: "256kb" }));
-app.use(express.static("public"));
+app.use(
+  express.static("public", {
+    setHeaders(res, path) {
+      // El service worker y el manifest siempre deben revisarse para que las actualizaciones lleguen.
+      if (path.endsWith("sw.js") || path.endsWith(".webmanifest")) res.setHeader("Cache-Control", "no-cache");
+    },
+  }),
+);
+
+const digest = (s) => createHash("sha256").update(s).digest();
+function checkPassword(req) {
+  if (!APP_PASSWORD) return true;
+  const given = req.get("x-app-password") || "";
+  return timingSafeEqual(digest(given), digest(APP_PASSWORD));
+}
 
 app.get("/api/status", (_req, res) => {
-  res.json({ mock: MOCK, model: MOCK ? null : MODEL });
+  res.json({ mock: MOCK, model: MOCK ? null : MODEL, needsPassword: Boolean(APP_PASSWORD) });
+});
+
+app.post("/api/login", (req, res) => {
+  res.status(checkPassword(req) ? 204 : 401).end();
 });
 
 function validateMessages(raw) {
@@ -53,6 +76,10 @@ function validateMessages(raw) {
 }
 
 app.post("/api/chat", async (req, res) => {
+  if (!checkPassword(req)) {
+    res.status(401).json({ error: "Contraseña incorrecta." });
+    return;
+  }
   const messages = validateMessages(req.body?.messages);
   if (!messages) {
     res.status(400).json({ error: "Conversación inválida." });
@@ -151,5 +178,11 @@ async function mockReply(messages, send, res) {
 
 app.listen(PORT, () => {
   console.log(`Claude's Office escuchando en http://localhost:${PORT}`);
+  const lan = Object.values(networkInterfaces())
+    .flat()
+    .filter((i) => i && i.family === "IPv4" && !i.internal)
+    .map((i) => `http://${i.address}:${PORT}`);
+  if (lan.length) console.log(`Desde tu celular (misma red Wi-Fi): ${lan.join("  ")}`);
+  if (APP_PASSWORD) console.log("Protegida con contraseña (APP_PASSWORD).");
   console.log(MOCK ? "Modo DEMO (sin API key): respuestas simuladas." : `Modelo: ${MODEL} · esfuerzo: ${EFFORT}`);
 });
