@@ -1135,10 +1135,10 @@ export class Scene {
     add(118, (b) => {
       const wood = M("#7a4a33");
       box(b, 62, 38, 0, 32, 24, 4, wood);
-      box(b, 92, 38, 4, 2, 24, 12, M("#8a5a3b"));
+      box(b, 92, 38, 0, 2, 24, 9, M("#8a5a3b"));
       box(b, 63, 39, 4, 29, 22, 4, {
         ...M("#e8e2d6"),
-        topFn: (x, y) => (x <= 64 || y <= 40 ? col("#cfc8ba") : col("#f2efe8")),
+        topFn: (x, y) => (x <= 64 || y >= 60 ? col("#cfc8ba") : col("#f2efe8")),
       });
       box(b, 85, 51, 8, 6, 9, 2, M("#ffffff"));
       box(b, 85, 40, 8, 6, 9, 2, M("#ffffff"));
