@@ -1,0 +1,26 @@
+{
+  "name": "claude-office",
+  "version": "1.0.0",
+  "description": "Webapp para conversar con Claude, animado como un chibi en su departamento",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "dev": "node --watch --env-file-if-exists=.env server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PhaarthurNatch/Claude-Office.git"
+  },
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/PhaarthurNatch/Claude-Office/issues"
+  },
+  "homepage": "https://github.com/PhaarthurNatch/Claude-Office#readme",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "express": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

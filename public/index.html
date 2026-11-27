@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Claude's Office</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app">
+    <section class="stage" aria-label="Departamento de Claude">
+      <canvas id="scene"></canvas>
+    </section>
+    <aside class="chat">
+      <header class="chat-head">
+        <div class="avatar" aria-hidden="true"></div>
+        <div>
+          <div class="name">Claude</div>
+          <div id="status" class="status">conectando…</div>
+        </div>
+      </header>
+      <div id="log" class="log" aria-live="polite">
+        <div class="hint">Escríbele algo para que venga a conversar contigo. También puedes hacerle clic. ✦</div>
+      </div>
+      <form id="form" class="composer">
+        <textarea id="input" rows="1" placeholder="Escríbele a Claude…" autocomplete="off"></textarea>
+        <button id="send" type="submit" aria-label="Enviar">➤</button>
+      </form>
+    </aside>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
