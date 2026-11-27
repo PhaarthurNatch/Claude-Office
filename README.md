@@ -50,7 +50,7 @@ Detalles:
 - **Cambiar la propia app desde el chibi:** si le pides cambios en el repo de esta app (por ejemplo "pon una cama en tu pieza"), Claude Code revisa que no se rompió nada (`npm run check`), integra el cambio solo en la rama que publica Render y te avisa. Render publica la versión nueva y la app se recarga sola (espera a que termines de escribir o a que acabe una tarea). En Render, el repo y la rama se detectan solos; en otro lado se pueden indicar con `OFFICE_SELF_REPO` y `OFFICE_SELF_BRANCH`.
 - **Probar juegos desde el celular:** pídele que lo publique con **GitHub Pages** y te dé el enlace (`https://usuario.github.io/repo/`).
 - **Seguridad:** el modo código ejecuta comandos en el servidor, así que sin `APP_PASSWORD` solo funciona desde el mismo computador. Para usarlo desde el celular, define una contraseña.
-- **Si cierras la app:** Claude Code sigue trabajando en el servidor; la próxima tarea continúa la misma sesión.
+- **Segundo plano:** las respuestas del chat y las tareas de código siguen en el servidor aunque dejes la app en segundo plano, se corte la conexión o Android cierre la app. Al volver, la app se reconecta sola y te muestra lo que pasó mientras tanto. En Render, mientras haya algo en curso, el servidor se mantiene despierto solo.
 
 ## Usarla con tu plan de Claude (sin API key)
 

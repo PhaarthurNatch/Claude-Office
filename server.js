@@ -118,6 +118,70 @@ function openStream(res) {
   };
 }
 
+// ---------- Trabajos que siguen aunque la app se desconecte ----------
+// Cada respuesta del chat o tarea de código es un "trabajo": guarda todo lo que va pasando y sigue
+// corriendo aunque el celular cierre la conexión (por ejemplo, al dejar la app en segundo plano).
+// La app se vuelve a conectar con /api/jobs/:id/events?after=N y recibe lo que se perdió.
+const jobs = new Map();
+let jobCount = 0;
+const isEnd = (ev) => ev.type === "done" || ev.type === "error";
+
+function createJob(kind, meta = {}) {
+  const id = `${Date.now().toString(36)}${(++jobCount).toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const job = { id, kind, meta, events: [], done: false, listeners: new Set(), endedAt: 0 };
+  job.emit = (ev) => {
+    if (job.done) return;
+    job.events.push(ev);
+    for (const listener of job.listeners) listener(ev);
+    if (isEnd(ev)) {
+      job.done = true;
+      job.endedAt = Date.now();
+      job.listeners.clear();
+    }
+  };
+  jobs.set(id, job);
+  job.emit({ type: "job", id });
+  return job;
+}
+
+function streamJob(job, res, after = 0) {
+  const send = openStream(res);
+  for (const ev of job.events.slice(after)) send(ev);
+  if (job.done) return res.end();
+  const listener = (ev) => {
+    send(ev);
+    if (isEnd(ev)) res.end();
+  };
+  job.listeners.add(listener);
+  res.on("close", () => job.listeners.delete(listener));
+  // Un comentario cada 20 s mantiene viva la conexión en proxies que cortan las conexiones calladas.
+  const ping = setInterval(() => !res.writableEnded && res.write(": ping\n\n"), 20000);
+  res.on("close", () => clearInterval(ping));
+}
+
+// Los trabajos terminados se guardan 30 minutos, por si la app vuelve a buscarlos.
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, job] of jobs) if (job.done && now - job.endedAt > 30 * 60 * 1000) jobs.delete(id);
+}, 60 * 1000).unref();
+
+// En Render gratis el servidor se duerme tras ~15 min sin visitas, aunque esté trabajando.
+// Mientras haya trabajos en curso, se visita a sí mismo para seguir despierto.
+const PUBLIC_URL = process.env.RENDER_EXTERNAL_URL || process.env.OFFICE_PUBLIC_URL || "";
+if (PUBLIC_URL) {
+  setInterval(() => {
+    if ([...jobs.values()].some((j) => !j.done)) fetch(`${PUBLIC_URL}/api/status`).catch(() => {});
+  }, 4 * 60 * 1000).unref();
+}
+
+app.get("/api/jobs/:id/events", (req, res) => {
+  if (!checkPassword(req)) return res.status(401).json({ error: "Contraseña incorrecta." });
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: "Ese trabajo ya no existe (el servidor pudo haberse reiniciado)." });
+  const after = Math.max(0, Number.parseInt(req.query.after, 10) || 0);
+  streamJob(job, res, after);
+});
+
 app.get("/api/status", (_req, res) => {
   res.json({ backend: BACKEND, mock: MOCK, model: MODEL || null, needsPassword: Boolean(APP_PASSWORD), code: CODE_ENABLED, version: VERSION });
 });
@@ -155,10 +219,12 @@ app.post("/api/chat", async (req, res) => {
     return;
   }
   const localTime = typeof req.body?.localTime === "string" ? req.body.localTime.slice(0, 100) : "";
-  const send = openStream(res);
+  const job = createJob("chat");
+  streamJob(job, res);
+  const send = job.emit;
 
-  if (MOCK) return mockReply(messages, send, res);
-  if (BACKEND === "claude-code") return chatWithClaudeCode(messages, localTime, send, res);
+  if (MOCK) return mockReply(messages, send);
+  if (BACKEND === "claude-code") return chatWithClaudeCode(messages, localTime, send);
 
   let system = ADVISOR ? SYSTEM_PROMPT + ADVISOR_PROMPT : SYSTEM_PROMPT;
   if (localTime) system += `\n\nHora local de la persona: ${localTime}.`;
@@ -190,22 +256,16 @@ app.post("/api/chat", async (req, res) => {
     ];
   }
 
+  // La respuesta sigue generándose aunque la app se desconecte.
   const stream = client.beta.messages.stream(params);
-  res.on("close", () => {
-    if (!res.writableEnded) stream.abort();
-  });
-
   try {
     stream.on("text", (text) => send({ type: "text", text }));
     const final = await stream.finalMessage();
     if (final.stop_reason === "refusal") send({ type: "refusal" });
     send({ type: "done" });
   } catch (err) {
-    if (err instanceof Anthropic.APIUserAbortError) return;
     console.error("Error llamando a Claude:", err);
     send({ type: "error", message: describeError(err) });
-  } finally {
-    if (!res.writableEnded) res.end();
   }
 });
 
@@ -225,7 +285,7 @@ Tienes un agente llamado "consejero" que usa un modelo más inteligente que tú.
 const CC_CHAT_BLOCKED = "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSearch,NotebookEdit,TodoWrite,PowerShell";
 
 // Chat usando tu plan: Claude Code con la personalidad del depa (y su consejero, si está activo).
-function chatWithClaudeCode(messages, localTime, send, res) {
+function chatWithClaudeCode(messages, localTime, send) {
   const earlier = messages
     .slice(0, -1)
     .map((m) => `${m.role === "user" ? "Persona" : "Tú (Claude)"}: ${m.content}`)
@@ -241,7 +301,8 @@ function chatWithClaudeCode(messages, localTime, send, res) {
   const chatDir = path.join(WORKSPACE, ".chat");
   mkdirSync(chatDir, { recursive: true });
 
-  const child = runClaude({
+  // Sigue respondiendo aunque la app se desconecte; la respuesta queda guardada en el trabajo.
+  runClaude({
     prompt,
     cwd: chatDir,
     args,
@@ -251,15 +312,10 @@ function chatWithClaudeCode(messages, localTime, send, res) {
       else if (ev.type === "done") {
         if (ev.isError) send({ type: "error", message: ev.result || "Claude Code no pudo responder." });
         else send({ type: "done" });
-        res.end();
       } else if (ev.type === "error") {
         send({ type: "error", message: ev.message === "RESUME_FAILED" ? "Claude Code no pudo responder." : ev.message });
-        res.end();
       }
     },
-  });
-  res.on("close", () => {
-    if (child.exitCode === null) child.kill();
   });
 }
 
@@ -274,7 +330,7 @@ function describeError(err) {
 }
 
 // Modo demo: permite ver la escena y el chat sin credenciales.
-async function mockReply(messages, send, res) {
+async function mockReply(messages, send) {
   const last = messages[messages.length - 1].content.toLowerCase();
   let mood = MOODS[Math.floor(Math.random() * MOODS.length)];
   let text;
@@ -288,20 +344,17 @@ async function mockReply(messages, send, res) {
     text = `Esto es una respuesta de prueba con ánimo "${mood}". Cuando el servidor tenga tus credenciales, aquí hablaré yo de verdad.`;
   }
   const full = `[mood:${mood}] ${text}`;
-  let closed = false;
-  res.on("close", () => (closed = true));
   for (const chunk of full.match(/\S+\s*/g)) {
-    if (closed) return;
     send({ type: "text", text: chunk });
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, Number(process.env.OFFICE_MOCK_DELAY) || 60));
   }
   send({ type: "done" });
-  res.end();
 }
 
 // ---------- Modo código ----------
 
 const running = new Map(); // proyecto -> proceso de Claude Code en marcha
+const projectJobs = new Map(); // proyecto -> último trabajo (para volver a conectarse)
 const PROJECT_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;
 
 function codeGuard(req, res) {
@@ -331,7 +384,10 @@ app.get("/api/code/projects", (req, res) => {
   mkdirSync(WORKSPACE, { recursive: true });
   const projects = readdirSync(WORKSPACE, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.name.startsWith("."))
-    .map((d) => ({ name: d.name, busy: running.has(d.name) }));
+    .map((d) => {
+      const job = jobs.get(projectJobs.get(d.name));
+      return { name: d.name, busy: running.has(d.name), jobId: job && !job.done ? job.id : null };
+    });
   res.json({ projects });
 });
 
@@ -398,9 +454,16 @@ app.post("/api/code/run", (req, res) => {
   const sessionId = typeof req.body?.sessionId === "string" && /^[A-Za-z0-9-]{8,80}$/.test(req.body.sessionId) ? req.body.sessionId : "";
   if (!dir) return res.status(404).json({ error: "No encontré ese proyecto." });
   if (!message) return res.status(400).json({ error: "Escribe qué quieres que haga." });
-  if (running.has(project)) return res.status(409).json({ error: "Claude Code ya está trabajando en ese proyecto." });
+  if (running.has(project)) {
+    const current = jobs.get(projectJobs.get(project));
+    return res.status(409).json({ error: "Claude Code ya está trabajando en ese proyecto.", jobId: current && !current.done ? current.id : null });
+  }
 
-  const send = openStream(res);
+  // La tarea es un trabajo: sigue aunque la app se desconecte y se puede retomar.
+  const job = createJob("code", { project });
+  projectJobs.set(project, job.id);
+  streamJob(job, res);
+  const send = job.emit;
   // ¿Es el repo de esta misma app? Entonces Claude Code integra sus cambios solo.
   const isSelf = SELF_REPO && SELF_BRANCH
     ? gitHere(["-C", dir, "remote", "get-url", "origin"]).then((url) => url.toLowerCase().replace(/\.git$/, "").endsWith(`/${SELF_REPO}`))
@@ -422,7 +485,6 @@ app.post("/api/code/run", (req, res) => {
         }
         if (ev.type === "done" || ev.type === "error") running.delete(project);
         send(ev);
-        if (ev.type === "done" || ev.type === "error") res.end();
       },
     });
     running.set(project, child);
@@ -432,7 +494,6 @@ app.post("/api/code/run", (req, res) => {
   start(sessionId).catch((err) => {
     running.delete(project);
     send({ type: "error", message: `No pude iniciar Claude Code: ${err.message}` });
-    res.end();
   });
   // Si cierras la app, Claude Code sigue trabajando; la próxima tarea continúa la misma sesión.
 });

@@ -252,7 +252,7 @@ newSessBtn.addEventListener("click", () => {
   describeSession();
 });
 stopBtn.addEventListener("click", () => {
-  apiJson("/api/code/stop", { method: "POST", body: JSON.stringify({ project: projectSel.value }) }).catch(() => {});
+  apiJson("/api/code/stop", { method: "POST", body: JSON.stringify({ project: activeProject || projectSel.value }) }).catch(() => {});
   setCodeStatus("Deteniendo…");
 });
 cloneForm.addEventListener("submit", async (e) => {
@@ -269,13 +269,21 @@ cloneForm.addEventListener("submit", async (e) => {
   }
 });
 
-async function readEvents(res, onEvent) {
+// ---------- Trabajos que siguen en segundo plano ----------
+// El servidor sigue respondiendo o trabajando aunque la app se vaya a segundo plano. Aquí la app
+// lo sigue, y si se corta la conexión (o Android cierra la app) se vuelve a conectar y se pone al día.
+const PENDING_KEY = "claude-office:pending";
+let activeProject = null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function readEvents(res, onEvent, onChunk = () => {}) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   for (;;) {
     const { value, done } = await reader.read();
     if (done) return;
+    onChunk();
     buffer += decoder.decode(value, { stream: true });
     let idx;
     while ((idx = buffer.indexOf("\n\n")) !== -1) {
@@ -286,110 +294,211 @@ async function readEvents(res, onEvent) {
   }
 }
 
-async function codeRun(text) {
-  if (!projectSel.value) return setCodeStatus("Primero elige un repositorio.", true);
-  busy = true;
-  let project;
-  try {
-    project = await ensureLocal(projectSel.value);
-  } catch (err) {
-    busy = false;
-    return setCodeStatus(err.message, true);
+function waitUntilVisible() {
+  if (document.visibilityState === "visible") return Promise.resolve();
+  return new Promise((resolve) => {
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", check);
+      resolve();
+    };
+    document.addEventListener("visibilitychange", check);
+  });
+}
+
+// Sigue un trabajo hasta que termina. `start` lo crea (POST); con `jobId` se retoma uno existente.
+async function followJob({ start, jobId = null }, onEvent, onJobId = () => {}) {
+  let seen = 0;
+  let ended = false;
+  let first = !jobId;
+  let attempts = 0;
+  const handle = (ev) => {
+    seen++;
+    if (ev.type === "job") {
+      jobId = ev.id;
+      onJobId(ev.id);
+      return;
+    }
+    if (ev.type === "done" || ev.type === "error") ended = true;
+    onEvent(ev);
+  };
+  while (!ended) {
+    if (!first) {
+      if (!jobId) return;
+      await waitUntilVisible();
+      if (attempts > 0) await sleep(Math.min(5000, 700 * attempts));
+      if (++attempts > 60) {
+        onEvent({ type: "error", message: "No pude volver a conectarme con el servidor." });
+        return;
+      }
+    }
+    const ctl = new AbortController();
+    let stall;
+    const kick = () => {
+      clearTimeout(stall);
+      stall = setTimeout(() => ctl.abort(), 50000); // el servidor manda señales cada 20 s
+    };
+    // Al volver a la app, la conexión vieja puede haber quedado colgada: reconectar en limpio.
+    const onVisible = () => document.visibilityState === "visible" && jobId && ctl.abort();
+    document.addEventListener("visibilitychange", onVisible);
+    try {
+      kick();
+      const res = first
+        ? await start(ctl.signal)
+        : await fetch(`/api/jobs/${jobId}/events?after=${seen}`, { headers: jsonHeaders(), signal: ctl.signal, cache: "no-store" });
+      if (!res.ok || !res.body) {
+        const body = await res.json().catch(() => ({}));
+        if (first || res.status === 401) throw Object.assign(new Error(body.error || `Error del servidor (${res.status})`), { fatal: true, status: res.status, body });
+        if (res.status === 404) {
+          onEvent({ type: "error", message: "Se perdió ese trabajo porque el servidor se reinició. Vuelve a pedírselo." });
+          return;
+        }
+      } else {
+        await readEvents(res, handle, () => {
+          kick();
+          attempts = 0;
+        });
+      }
+    } catch (err) {
+      if (err.fatal) throw err;
+    } finally {
+      clearTimeout(stall);
+      document.removeEventListener("visibilitychange", onVisible);
+    }
+    first = false;
   }
+}
+
+const localTime = () =>
+  new Date().toLocaleString("es", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+// ---------- Tareas de código ----------
+
+async function codeRun(text, recover = null) {
+  let project = recover?.project;
+  busy = true;
+  if (!project) {
+    if (!projectSel.value) {
+      busy = false;
+      return setCodeStatus("Primero elige un repositorio.", true);
+    }
+    try {
+      project = await ensureLocal(projectSel.value);
+    } catch (err) {
+      busy = false;
+      return setCodeStatus(err.message, true);
+    }
+  }
+  activeProject = project;
   sendBtn.disabled = true;
   newSessBtn.disabled = true;
   stopBtn.hidden = false;
   addMsg("user", text);
   let bubble = addMsg("assistant pending");
-  bubble.dataset.note = "abriendo Claude Code";
+  bubble.dataset.note = recover ? "retomando lo que estaba haciendo" : "abriendo Claude Code";
   let toolEl = null;
   let toolCount = 0;
   let finished = false;
   scene.startWorking();
   setCodeStatus(`Claude Code está trabajando en ${project}…`);
 
-  try {
-    const res = await fetch("/api/code/run", {
-      method: "POST",
-      headers: jsonHeaders(),
-      body: JSON.stringify({ project, message: text, sessionId: sessions[project] || "" }),
-    });
-    if (!res.ok || !res.body) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || `Error del servidor (${res.status})`);
-    }
-    await readEvents(res, (ev) => {
-      if (ev.type === "session" && ev.id) {
-        sessions[project] = ev.id;
-        saveSessions();
-      } else if (ev.type === "tool") {
-        if (bubble && !bubble.textContent) bubble.remove();
-        bubble = null;
-        if (!toolEl) {
-          toolEl = addMsg("tool");
-          toolCount = 0;
-        }
-        toolCount++;
-        toolEl.textContent = `› ${ev.label}${toolCount > 1 ? `  (${toolCount} pasos)` : ""}`;
-        setCodeStatus(`Usando ${ev.label}…`);
-        log.scrollTop = log.scrollHeight;
-      } else if (ev.type === "text") {
-        if (!bubble) bubble = addMsg("assistant");
-        bubble.classList.remove("pending");
-        bubble.textContent += ev.text;
-        toolEl = null;
-        scene.say(ev.text);
-        log.scrollTop = log.scrollHeight;
-      } else if (ev.type === "note") {
-        addMsg("tool", ev.text);
-      } else if (ev.type === "done") {
-        finished = true;
-        if (ev.sessionId) {
-          sessions[project] = ev.sessionId;
-          saveSessions();
-        }
-        if (ev.isError) addMsg("error", ev.result || "Claude Code terminó con un error.");
-      } else if (ev.type === "error") {
-        finished = true;
-        addMsg("error", ev.message);
+  const onEvent = (ev) => {
+    if (ev.type === "session" && ev.id) {
+      sessions[project] = ev.id;
+      saveSessions();
+    } else if (ev.type === "tool") {
+      if (bubble && !bubble.textContent) bubble.remove();
+      bubble = null;
+      if (!toolEl) {
+        toolEl = addMsg("tool");
+        toolCount = 0;
       }
-    });
+      toolCount++;
+      toolEl.textContent = `› ${ev.label}${toolCount > 1 ? `  (${toolCount} pasos)` : ""}`;
+      setCodeStatus(`Usando ${ev.label}…`);
+      log.scrollTop = log.scrollHeight;
+    } else if (ev.type === "text") {
+      if (!bubble) bubble = addMsg("assistant");
+      bubble.classList.remove("pending");
+      bubble.textContent += ev.text;
+      toolEl = null;
+      scene.say(ev.text);
+      log.scrollTop = log.scrollHeight;
+    } else if (ev.type === "note") {
+      addMsg("tool", ev.text);
+    } else if (ev.type === "done") {
+      finished = true;
+      if (ev.sessionId) {
+        sessions[project] = ev.sessionId;
+        saveSessions();
+      }
+      if (ev.isError) addMsg("error", ev.result || "Claude Code terminó con un error.");
+    } else if (ev.type === "error") {
+      finished = true;
+      addMsg("error", ev.message);
+    }
+  };
+  const remember = (id) => store.set(PENDING_KEY, JSON.stringify({ kind: "code", jobId: id, text, project }));
+
+  try {
+    await followJob(
+      {
+        jobId: recover?.jobId,
+        start: (signal) =>
+          fetch("/api/code/run", {
+            method: "POST",
+            headers: jsonHeaders(),
+            signal,
+            body: JSON.stringify({ project, message: text, sessionId: sessions[project] || "" }),
+          }),
+      },
+      onEvent,
+      remember,
+    );
     if (!finished) addMsg("error", "Se cortó la conexión. Claude Code sigue trabajando en el servidor; escribe de nuevo para continuar la sesión.");
   } catch (err) {
-    addMsg("error", err.message || "No pude hablar con el servidor.");
+    if (err.status === 409 && err.body?.jobId) {
+      addMsg("tool", "› Claude Code ya estaba trabajando en este proyecto; te muestro cómo va.");
+      try {
+        await followJob({ jobId: err.body.jobId }, onEvent, remember);
+      } catch {}
+    } else {
+      if (err.status === 401) {
+        password = "";
+        store.remove(PASSWORD_KEY);
+        askPassword(true);
+      }
+      addMsg("error", err.message || "No pude hablar con el servidor.");
+    }
   }
+  store.remove(PENDING_KEY);
   if (bubble && !bubble.textContent) bubble.remove();
   scene.stopWorking();
   describeSession();
+  activeProject = null;
   busy = false;
   sendBtn.disabled = false;
   newSessBtn.disabled = false;
   stopBtn.hidden = true;
 }
 
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const text = input.value.trim();
-  if (!text || busy) return;
-  if (codeMode) {
-    input.value = "";
-    autosize();
-    return codeRun(text);
-  }
+// ---------- Chat ----------
+
+async function runChat({ text, jobId = null }) {
   busy = true;
   sendBtn.disabled = true;
-  input.value = "";
-  autosize();
-
   const userEl = addMsg("user", text);
   history.push({ role: "user", content: text });
+  const turns = history.slice();
   scene.startThinking();
   const bubble = addMsg("assistant pending");
+  if (jobId) bubble.dataset.note = "retomando la respuesta";
 
   let raw = "";
   let shownLen = 0;
   let moodParsed = false;
   let failure = null;
+  let finished = false;
 
   const handleText = (chunk) => {
     raw += chunk;
@@ -414,59 +523,40 @@ form.addEventListener("submit", async (e) => {
   };
 
   try {
-    const res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-app-password": password },
-      body: JSON.stringify({
-        messages: history,
-        localTime: new Date().toLocaleString("es", {
-          weekday: "long",
-          day: "numeric",
-          month: "long",
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      }),
-    });
-    if (res.status === 401) {
-      password = "";
-      store.remove(PASSWORD_KEY);
-      askPassword(true);
-      throw new Error("Necesitas la contraseña para hablar con Claude.");
-    }
-    if (!res.ok || !res.body) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || `Error del servidor (${res.status})`);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let finished = false;
-    while (!finished) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let idx;
-      while ((idx = buffer.indexOf("\n\n")) !== -1) {
-        const line = buffer.slice(0, idx).trim();
-        buffer = buffer.slice(idx + 2);
-        if (!line.startsWith("data:")) continue;
-        const evt = JSON.parse(line.slice(5));
+    await followJob(
+      {
+        jobId,
+        start: (signal) =>
+          fetch("/api/chat", {
+            method: "POST",
+            headers: jsonHeaders(),
+            signal,
+            body: JSON.stringify({ messages: turns, localTime: localTime() }),
+          }),
+      },
+      (evt) => {
         if (evt.type === "text") handleText(evt.text);
         else if (evt.type === "advisor") {
           if (bubble.classList.contains("pending")) bubble.dataset.note = "consultando a Opus";
           scene.setMood("thinking");
-        }
-        else if (evt.type === "refusal") failure = "Claude no pudo responder a este mensaje.";
+        } else if (evt.type === "refusal") failure = "Claude no pudo responder a este mensaje.";
         else if (evt.type === "error") failure = evt.message;
         else if (evt.type === "done") finished = true;
-      }
-    }
+      },
+      (id) => store.set(PENDING_KEY, JSON.stringify({ kind: "chat", jobId: id, text })),
+    );
     if (!finished && !failure) failure = "La conexión se cortó antes de terminar.";
   } catch (err) {
-    failure = err.message || "No se pudo conectar con el servidor.";
+    if (err.status === 401) {
+      password = "";
+      store.remove(PASSWORD_KEY);
+      askPassword(true);
+      failure = "Necesitas la contraseña para hablar con Claude.";
+    } else {
+      failure = err.message || "No se pudo conectar con el servidor.";
+    }
   }
+  store.remove(PENDING_KEY);
 
   bubble.classList.remove("pending");
   const visible = raw.replace(MOOD_TAG, "").trim();
@@ -491,7 +581,28 @@ form.addEventListener("submit", async (e) => {
   busy = false;
   sendBtn.disabled = false;
   if (!matchMedia("(pointer: coarse)").matches) input.focus();
+}
+
+form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text || busy) return;
+  input.value = "";
+  autosize();
+  if (codeMode) codeRun(text);
+  else runChat({ text });
 });
+
+// Si Android cerró la app mientras Claude respondía o trabajaba, al volver se retoma.
+function resumePending() {
+  let pending = null;
+  try {
+    pending = JSON.parse(store.get(PENDING_KEY) || "null");
+  } catch {}
+  if (!pending?.jobId || typeof pending.text !== "string") return;
+  if (pending.kind === "chat") runChat({ text: pending.text, jobId: pending.jobId });
+  else if (pending.kind === "code" && pending.project) codeRun(pending.text, pending);
+}
 
 // ---------- Versión nueva publicada: la app se recarga sola ----------
 // Cuando Claude Code cambia esta misma app y Render publica, aquí se nota el cambio de versión.
@@ -527,3 +638,5 @@ setInterval(checkVersion, 20000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") checkVersion();
 });
+
+resumePending();
