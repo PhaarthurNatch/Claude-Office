@@ -62,6 +62,7 @@ fetch("/api/status")
     statusEl.className = `status ${s.mock ? "demo" : "online"}`;
     codeBtn.hidden = !s.code;
     appVersion = s.version || null;
+    showUsage(s.usage);
     if (s.needsPassword && !password) askPassword();
   })
   .catch(() => (statusEl.textContent = "sin conexión con el servidor"));
@@ -115,7 +116,28 @@ function updateTokens() {
   tokensEl.dataset.level = left < CONTEXT_LIMIT * 0.1 ? "low" : left < CONTEXT_LIMIT * 0.3 ? "mid" : "ok";
 }
 
+// Uso del plan (lo cuenta el servidor): tokens de esta semana y aviso de límites si Claude Code lo reporta.
+const usageEl = document.getElementById("usage");
+const fmtTok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+function showUsage(u) {
+  if (!usageEl || !u) return;
+  const seven = u.rate?.seven_day;
+  const pct = typeof seven?.utilization === "number" ? Math.round(seven.utilization <= 1 ? seven.utilization * 100 : seven.utilization) : null;
+  usageEl.hidden = false;
+  usageEl.textContent = pct !== null ? `sem ${pct}%` : `sem ${fmtTok(u.week)}`;
+  const lines = [`Hoy: ${u.today.toLocaleString("es")} tokens`, `Esta semana: ${u.week.toLocaleString("es")} tokens (lunes a domingo, UTC)`];
+  for (const [name, r] of Object.entries(u.rate || {})) {
+    const label = name === "five_hour" ? "Límite de 5 h" : name === "seven_day" ? "Límite semanal" : `Límite ${name}`;
+    const reset = r.resetsAt ? `, se reinicia ${new Date(r.resetsAt * (r.resetsAt < 1e12 ? 1000 : 1)).toLocaleString("es")}` : "";
+    lines.push(`${label}: ${r.status || "?"}${typeof r.utilization === "number" ? ` (${Math.round(r.utilization <= 1 ? r.utilization * 100 : r.utilization)}%)` : ""}${reset}`);
+  }
+  usageEl.title = lines.join("\n");
+  usageEl.dataset.level = pct === null ? "ok" : pct >= 90 ? "low" : pct >= 70 ? "mid" : "ok";
+}
+const refreshUsage = () => fetch("/api/status", { cache: "no-store" }).then((r) => r.json()).then((s) => showUsage(s.usage)).catch(() => {});
+
 function saveHistory() {
+  setTimeout(refreshUsage, 1500);
   updateTokens();
   store.set(HISTORY_KEY, JSON.stringify(history.slice(-60)));
 }
@@ -631,6 +653,7 @@ let reloadNoticeShown = false;
 async function checkVersion() {
   try {
     const s = await (await fetch("/api/status", { cache: "no-store" })).json();
+    showUsage(s.usage);
     if (!appVersion) appVersion = s.version || null;
     else if (s.version && s.version !== appVersion) reloadPending = true;
   } catch {}
