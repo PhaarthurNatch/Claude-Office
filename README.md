@@ -46,7 +46,8 @@ Trabaja sobre **tu repo original**: el servidor descarga tus archivos para poder
 Detalles:
 
 - **Permisos:** por defecto usa el modo `auto` de Claude Code, que aprueba solo las acciones seguras (`OFFICE_CODE_PERMISSION` lo cambia).
-- **Subir cambios a GitHub:** para repos privados o para hacer `push`, pon un `GITHUB_TOKEN` (un token de GitHub con acceso a tus repos). Git lo usa por dentro; no aparece en los mensajes.
+- **GitHub:** con un `GITHUB_TOKEN` (token *fine-grained* de GitHub) Claude Code puede subir ramas, abrir pull requests y hacer merge cuando se lo pidas. Dale permiso de lectura y escritura en **Contents** y **Pull requests**; para publicar juegos con GitHub Pages, también **Pages** y **Workflows**.
+- **Probar juegos desde el celular:** pídele que lo publique con **GitHub Pages** y te dé el enlace (`https://usuario.github.io/repo/`).
 - **Seguridad:** el modo código ejecuta comandos en el servidor, así que sin `APP_PASSWORD` solo funciona desde el mismo computador. Para usarlo desde el celular, define una contraseña.
 - **Si cierras la app:** Claude Code sigue trabajando en el servidor; la próxima tarea continúa la misma sesión.
 
