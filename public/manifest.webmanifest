@@ -1,7 +1,7 @@
 {
   "name": "Claude's Office",
   "short_name": "Claude",
-  "description": "Conversa con Claude en su departamento.",
+  "description": "Conversa con el duende en su sótano.",
   "lang": "es",
   "start_url": "/",
   "scope": "/",
