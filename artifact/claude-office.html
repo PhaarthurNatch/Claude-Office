@@ -354,6 +354,8 @@ export function buildSprite(o = {}) {
   const sit = pose === "sit";
   const crouch = pose === "crouch";
   const hug = pose === "hug";
+  const dangle = pose === "dangle"; // colgando de tu dedo
+  const flail = pose === "flail"; // brazos y piernas abiertos, volando
   const drop = crouch ? 4 : hug ? 6 : 0; // cuánto baja el cuerpo
   const bob = walk && frame % 2 === 1 ? -1 : 0;
   const P = (x, y, c) => {
@@ -372,6 +374,18 @@ export function buildSprite(o = {}) {
   } else if (hug) {
     for (let x = 10; x <= 16; x++) P(x, 28, PAL.G);
     P(10, 27, PAL.g), P(16, 27, PAL.g);
+  } else if (dangle) {
+    // piernas colgando, pataleando
+    const k = frame % 2;
+    for (let y = 24; y <= 26; y++) P(11, y, PAL.g), P(14, y, PAL.G);
+    for (let y = 27; y <= 29; y++) P(11 - k, y, PAL.g), P(15 - k, y, PAL.G);
+    P(10 - k, 27, PAL.s), P(12 - k, 27, PAL.S);
+  } else if (flail) {
+    // piernas abiertas
+    const k = frame % 2;
+    for (const [x, y] of [[11, 24], [10, 25], [9, 26], [8, 27 - k], [7, 27 - k]]) P(x, y, PAL.g);
+    for (const [x, y] of [[14, 24], [15, 25], [16, 26], [17, 26 + k], [18, 26 + k]]) P(x, y, PAL.G);
+    P(9, 25, PAL.s), P(10, 26, PAL.S);
   } else {
     const lUp = walk && frame === 0 ? 1 : 0;
     const rUp = walk && frame === 2 ? 1 : 0;
@@ -410,8 +424,8 @@ export function buildSprite(o = {}) {
     for (let x = 9; x <= 16; x++) U(x, 19, x === 9 || x === 16 ? PAL.G : PAL.g);
     U(9, 18, PAL.g), U(16, 18, PAL.G);
   } else {
-    if (arm !== "reach" || back) leftArm();
-    if (["none", "pet"].includes(arm) || back) rightArm();
+    if (!dangle && !flail && (arm !== "reach" || back)) leftArm();
+    if (!dangle && !flail && (["none", "pet"].includes(arm) || back)) rightArm();
     if (arm === "pet" && !back) {
       for (const [x, y] of [[16, 16], [17, 17], [18, 18], [19, 19]]) U(x, y, PAL.G);
       U(20, 20, PAL.g);
@@ -446,6 +460,15 @@ export function buildSprite(o = {}) {
   const sway = Math.sin(t * 2) > 0.5 ? 1 : 0;
   U(12 + sway, -1, PAL.g), U(13, 0, PAL.g); // pelito
 
+  if (dangle || flail) {
+    // brazos arriba (colgando) o abiertos (volando), moviéndose
+    const w = frame % 2;
+    const arms = dangle
+      ? [[9, 15], [8, 14], [7, 13], [6, 12], [5, 11], [4, 10 - w]]
+      : [[9, 16], [8, 16], [7, 15], [6, 15], [5, 14 - w], [4, 14 - w]];
+    for (const [x, y] of arms) U(x, y, PAL.g), U(25 - x, y === arms[5][1] ? y - 1 + 2 * w : y, PAL.G);
+  }
+
   if (!back) {
     // Brazos de acción delante del cuerpo
     if (arm === "wave") {
@@ -478,7 +501,10 @@ export function buildSprite(o = {}) {
       U(x + 1, 10 - up, PAL.e);
       U(x, 8 - up, PAL.w);
     };
-    if (mood === "hurt") {
+    if (mood === "dizzy") {
+      // ojos de mareo: x x
+      for (const x of [le, re]) U(x, 7, PAL.e), U(x + 2, 7, PAL.e), U(x + 1, 8, PAL.e), U(x, 9, PAL.e), U(x + 2, 9, PAL.e);
+    } else if (mood === "hurt") {
       // ojos apretados: > <
       U(le, 7, PAL.e), U(le + 1, 8, PAL.e), U(le + 2, 8, PAL.e), U(le, 9, PAL.e);
       U(re + 2, 7, PAL.e), U(re, 8, PAL.e), U(re + 1, 8, PAL.e), U(re + 2, 9, PAL.e);
@@ -501,7 +527,7 @@ export function buildSprite(o = {}) {
     if (mood === "sad") U(le - 1, 6, PAL.G), U(le, 5, PAL.G), U(re + 3, 6, PAL.G), U(re + 2, 5, PAL.G);
 
     let mouthPx;
-    if (mood === "hurt") mouthPx = [[11, 13, PAL.m], [12, 12, PAL.m], [13, 13, PAL.m], [14, 12, PAL.m]];
+    if (mood === "hurt" || mood === "dizzy") mouthPx = [[11, 13, PAL.m], [12, 12, PAL.m], [13, 13, PAL.m], [14, 12, PAL.m]];
     else if (mouth > 0.5) mouthPx = [[12, 12, PAL.M], [13, 12, PAL.M], [12, 13, PAL.M], [13, 13, PAL.M]];
     else if (mood === "happy") mouthPx = [[11, 12, PAL.m], [12, 13, PAL.m], [13, 13, PAL.m], [14, 12, PAL.m]];
     else if (mood === "sad") mouthPx = [[11, 13, PAL.m], [12, 12, PAL.m], [13, 12, PAL.m], [14, 13, PAL.m]];
@@ -583,6 +609,31 @@ function blit(b, s, sx, sy, mirror = false) {
   }
 }
 
+// Dibuja el sprite girado y estirado: el punto (px, py) del sprite queda en (cx, cy) de la pantalla.
+// Devuelve una función que ubica cualquier punto del sprite en la pantalla.
+function blitX(b, s, cx, cy, px, py, ang = 0, sx = 1, sy = 1) {
+  const c = Math.cos(ang);
+  const n = Math.sin(ang);
+  const X0 = Math.round(cx);
+  const Y0 = Math.round(cy);
+  const R = Math.ceil(Math.hypot(s.w, s.h) * Math.max(sx, sy, 1));
+  for (let dy = -R; dy <= R; dy++) {
+    for (let dx = -R; dx <= R; dx++) {
+      const x = Math.floor(px + ((dx + 0.5) * c + (dy + 0.5) * n) / sx);
+      const y = Math.floor(py + (-(dx + 0.5) * n + (dy + 0.5) * c) / sy);
+      if (x < 0 || y < 0 || x >= s.w || y >= s.h) continue;
+      const v = s.g[y * s.w + x];
+      if (v) b.set(X0 + dx, Y0 + dy, v);
+    }
+  }
+  return (x, y) => {
+    const ux = (x - px) * sx;
+    const uy = (y - py) * sy;
+    return [X0 + ux * c - uy * n, Y0 + ux * n + uy * c];
+  };
+}
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
 // Avatar para íconos: la cara del duende.
 export function renderAvatar(canvas, { maskable = false, rounded = false } = {}) {
   const size = canvas.width;
@@ -643,6 +694,12 @@ const CHAIN_ANCHOR = { x: 70, y: 5, z: 4 };
 const CHAIN_FLOOR = { x: 70, y: 8 }; // donde la cadena toca el piso junto al radiador
 const CHAIN_LEN = 98; // más allá de esto la cadena se tensa y no lo deja avanzar
 const GRAVITY = 330;
+const HANG = 28; // de la coronilla a los pies, colgando de tu dedo
+const FALLS = {
+  guata: { label: "cayó de guata", lines: ["mmf… de guatita…", "¡ay, mi guata!"] },
+  espalda: { label: "cayó de espalda", lines: ["uy… veo estrellitas…", "ay… mi espaldita…"] },
+  trasero: { label: "cayó sentado", lines: ["¡ay, mi potito!", "auch… de poto…"] },
+};
 
 const ACTIVITIES = {
   wall: { spot: "bucket", label: "viendo la pared", thoughts: true },
@@ -766,7 +823,11 @@ export class Scene {
   }
 
   statusLabel() {
-    if (this.toss) return { held: "en tu mano", air: "volando", dizzy: "mareado" }[this.toss.phase];
+    if (this.toss) {
+      const ph = this.toss.phase;
+      if (ph === "down") return FALLS[this.toss.kind].label;
+      return { held: "en tu mano", air: "volando", soft: "aterrizando" }[ph] || "levantándose";
+    }
     if (this.t < this.pettingUntil + 1.5) return "recibiendo cariño";
     if (this.t < this.hurtUntil) return "le dolió";
     if (this.mode === "work") return "trabajando en tu proyecto";
@@ -780,7 +841,7 @@ export class Scene {
     const recent = (when) => this.t - when < 120;
     const last = Math.max(this.lastPet, this.lastHit, this.lastToss);
     if (!recent(last)) return s;
-    if (last === this.lastToss) s += "; hace un momento te tomaron y te lanzaron por el aire, la cadena te tironeó y quedaste mareado";
+    if (last === this.lastToss) s += `; hace un momento te tomaron y te lanzaron por el aire${this.lastFall ? ` y ${FALLS[this.lastFall].label.replace("cayó", "caíste")}` : ""}, quedaste mareado`;
     else if (last === this.lastPet) s += "; hace un momento te hicieron cariño y te gustó mucho";
     else if (recent(this.lastHit)) s += "; hace un momento te dieron un golpecito y te dolió un poco (no guardas rencor)";
     return s;
@@ -1115,8 +1176,24 @@ export class Scene {
     const [lx, ly] = this.toLow(cx, cy);
     const z = this.toss ? ch.z : ch.seat ? ch.seat.z * ease(ch.sitT) : 0;
     const [fx, fy] = proj(ch.x, ch.y, z);
+    const ang = this.toss ? clamp(wrapAngle(this.dispAng || 0), -1.4, 1.4) : 0;
     Object.assign(ch, { seat: null, sitT: 0, path: [], arrived: true, moving: false, view: "front", mirror: false, z });
-    this.toss = { phase: "held", fx: lx, fy: ly, off: [fx - lx, fy - ly], lift: Math.min(1, z / 10), samples: [[performance.now(), lx, ly]], said: false };
+    this.toss = {
+      phase: "held",
+      since: this.t,
+      fx: lx,
+      fy: ly,
+      off0: [fx - lx, fy - ly],
+      lift: 0,
+      samples: [[performance.now(), lx, ly]],
+      said: false,
+      ang,
+      av: 0,
+      vfx: 0,
+      pvx: 0,
+      lastFx: lx,
+      squash: 0,
+    };
     this.flinchUntil = 0;
     this.pettingUntil = 0;
     navigator.vibrate?.(12);
@@ -1139,6 +1216,7 @@ export class Scene {
   release(drop = false) {
     const ts = this.toss;
     if (!ts || ts.phase !== "held") return;
+    const ch = this.ch;
     const now = performance.now();
     let vsx = 0;
     let vsy = 0;
@@ -1150,7 +1228,16 @@ export class Scene {
       vsx = (x1 - x0) / dts;
       vsy = (y1 - y0) / dts;
     }
-    Object.assign(ts, { phase: "air", vx: 0, vy: 0, vz: 0, maxImpact: 0 });
+    // desde ahora gira en torno a su panza: la dejamos donde se veía colgando
+    const [px, py] = proj(ch.x, ch.y, ch.z);
+    const cx = px - Math.sin(ts.ang) * 15;
+    const cy = py - HANG + Math.cos(ts.ang) * 15;
+    const u = cx - OX;
+    const w = 2 * (cy + 13 - OY + ch.z);
+    ch.x = (u + w) / 2;
+    ch.y = (w - u) / 2;
+    this.keepInRoom(ts);
+    Object.assign(ts, { phase: "air", vx: 0, vy: 0, vz: 0, maxImpact: 0, spin: ts.av * 0.6 });
     const speed = Math.hypot(vsx, vsy);
     if (speed < 40) return;
     const k = Math.min(1, 320 / speed);
@@ -1162,6 +1249,8 @@ export class Scene {
     ts.vx = (vsx + 2 * along) / 2;
     ts.vy = (2 * along - vsx) / 2;
     ts.vz = vz;
+    // da vueltas según el impulso (con un poco de azar para que cada caída sea distinta)
+    ts.spin = clamp(-vsx * 0.035 + ts.av * 0.6 + (Math.random() - 0.5) * 6, -16, 16);
     this.lastToss = this.t;
     if (speed > 150) this.quip(["¡waaa!", "¡wiii!", "¡aaah!"], true);
   }
@@ -1170,25 +1259,46 @@ export class Scene {
     const ch = this.ch;
     const ts = this.toss;
     const t = this.t;
+    ts.squash = Math.max(0, ts.squash - dt * 6);
     if (ts.phase === "held") {
-      ts.lift = Math.min(1, ts.lift + dt * 6);
-      const z = 10 * ease(ts.lift);
-      // los pies quedan donde los sostiene el dedo; con la altura, su sombra queda abajo
-      const u = ts.fx + ts.off[0] - OX;
-      const w = 2 * (ts.fy + ts.off[1] - OY + z);
+      ts.lift = Math.min(1, ts.lift + dt * 7);
+      const e = ease(ts.lift);
+      // al tomarlo, queda colgando de la cabeza bajo tu dedo
+      const sx = ts.fx + lerp(ts.off0[0], 0, e);
+      const sy = ts.fy + lerp(ts.off0[1], HANG + 3, e);
+      const z = 10 * e;
+      const u = sx - OX;
+      const w = 2 * (sy - OY + z);
       ch.x = (u + w) / 2;
       ch.y = (w - u) / 2;
       ch.z = z;
       this.keepInRoom(ts);
-      if (this.keepOnChain(ts) && !ts.said) {
+      const taut = this.keepOnChain(ts);
+      if (taut && !ts.said) {
         ts.said = true;
         this.quip(["la cadena no llega más…", "¡ay, la cadena!"], true);
       }
+      // se balancea como péndulo cuando mueves el dedo
+      const vf = (ts.fx - ts.lastFx) / Math.max(dt, 0.001);
+      ts.lastFx = ts.fx;
+      ts.vfx = lerp(ts.vfx, vf, 0.5);
+      const acc = clamp((ts.vfx - ts.pvx) / Math.max(dt, 0.001), -4000, 4000);
+      ts.pvx = ts.vfx;
+      let torque = -(600 / HANG) * Math.sin(ts.ang) - 3.2 * ts.av + (acc / HANG) * 0.9;
+      if (taut) {
+        // la cadena le tira el pie hacia el radiador
+        const [rx] = proj(CHAIN_FLOOR.x, CHAIN_FLOOR.y, 0);
+        const [px] = proj(ch.x, ch.y, ch.z);
+        torque += (rx < px ? 1 : -1) * 40;
+      }
+      ts.av = clamp(ts.av + torque * dt, -14, 14);
+      ts.ang = clamp(ts.ang + ts.av * dt, -1.4, 1.4);
     } else if (ts.phase === "air") {
       ts.vz -= GRAVITY * dt;
       ch.x += ts.vx * dt;
       ch.y += ts.vy * dt;
       ch.z += ts.vz * dt;
+      ts.ang += ts.spin * dt;
       this.keepInRoom(ts);
       this.keepOnChain(ts);
       if (ch.z <= 0) {
@@ -1196,30 +1306,60 @@ export class Scene {
         const impact = -ts.vz;
         ts.maxImpact = Math.max(ts.maxImpact, impact);
         if (impact > 70) {
-          // rebota
+          // rebota (y gira menos)
           ts.vz = impact * 0.35;
           ts.vx *= 0.55;
           ts.vy *= 0.55;
+          ts.spin *= 0.6;
+          ts.squash = 1;
           this.puff();
-        } else {
-          const hard = ts.maxImpact > 150;
-          ts.phase = "dizzy";
-          ts.until = t + (hard ? 2.4 : 0.7);
-          ts.hard = hard;
-          if (hard) {
-            this.puff();
-            this.quip(["todo da vueltas…", "uy… qué mareo…"], true);
-          }
-        }
+        } else this.land();
       }
-    } else if (ts.phase === "dizzy" && t > ts.until) {
-      this.toss = null;
-      ch.z = 0;
-      // vuelve a lo que estaba haciendo
-      const target = this.mode === "work" ? "drawing" : this.mode === "attend" ? "center" : ACTIVITIES[this.activity].spot;
-      ch.spot = null;
-      this.goTo(target);
+    } else if (t > ts.until) {
+      if (ts.phase === "down") {
+        ts.phase = "getup";
+        ts.start = t;
+        ts.until = t + 0.5;
+      } else if (ts.phase === "getup") {
+        ts.phase = "shake";
+        ts.until = t + 0.4;
+        this.puff();
+      } else {
+        // soft o shake: listo, vuelve a lo que estaba haciendo
+        this.toss = null;
+        ch.z = 0;
+        const target = this.mode === "work" ? "drawing" : this.mode === "attend" ? "center" : ACTIVITIES[this.activity].spot;
+        ch.spot = null;
+        this.goTo(target);
+      }
     }
+  }
+
+  // Cómo cae depende de cómo venía girando: de pie, de guata, de espalda o sentado.
+  land() {
+    const ts = this.toss;
+    const t = this.t;
+    ts.squash = 1;
+    ts.landAt = t;
+    if (ts.maxImpact < 120) {
+      ts.phase = "soft";
+      ts.until = t + 0.35;
+      return;
+    }
+    const a = wrapAngle(ts.ang);
+    let kind;
+    if (Math.abs(a) < 0.7) kind = "trasero";
+    else if (Math.abs(a) > 2.3) kind = Math.random() < 0.5 ? "guata" : "espalda";
+    else kind = a > 0 ? "espalda" : "guata";
+    ts.kind = kind;
+    ts.side = a >= 0 ? 1 : -1; // hacia qué lado quedó la cabeza
+    ts.from = a;
+    ts.phase = "down";
+    ts.until = t + 2.2;
+    this.lastFall = kind;
+    this.puff();
+    navigator.vibrate?.(30);
+    this.quip(FALLS[kind].lines, true);
   }
 
   keepInRoom(ts) {
@@ -1603,6 +1743,7 @@ export class Scene {
   }
 
   drawCharacter(b) {
+    if (this.toss) return this.drawTossed(b);
     const ch = this.ch;
     const t = this.t;
     const seat = ch.seat && ch.sitT > 0.5 ? ch.seat : null;
@@ -1630,7 +1771,6 @@ export class Scene {
     let face = asleep || act?.spot === "corner" ? "sad" : mood;
     if (petting) face = "happy";
     if (flinch) face = "hurt";
-    if (toss) face = toss.phase === "dizzy" ? "hurt" : "surprised";
 
     let sprite;
     let mirror = false;
@@ -1638,11 +1778,7 @@ export class Scene {
       sprite = buildProne({ blink: ch.blink > 0, t });
     } else {
       let pose = seat ? seat.pose : ch.moving ? "walk" : "stand";
-      let frame = ch.frame;
-      if (toss) {
-        if (toss.phase === "dizzy") pose = "crouch";
-        else (pose = "walk"), (frame = Math.floor(t * 12) % 4); // pataleando en el aire
-      }
+      const frame = ch.frame;
       sprite = buildSprite({
         view: seat ? seat.view : ch.view,
         pose,
@@ -1665,12 +1801,105 @@ export class Scene {
     let tilt = arm === "ear" ? -1 : 0;
     if (flinch) tilt += Math.floor(t * 30) % 2 ? 1 : -1; // se sacude del golpe
     else if (petting) tilt += Math.round(Math.sin(t * 6)); // se acurruca en tu mano
-    else if (toss?.phase === "held" && t - this.chainTautAt < 0.1) tilt += Math.floor(t * 24) % 2; // forcejea con la cadena
     blit(b, sprite, fx + tilt, fy, mirror);
     const x0 = Math.round(fx + tilt) - (mirror ? sprite.w - 1 - sprite.ax : sprite.ax);
     const y0 = Math.round(fy) - sprite.ay;
     this.ankle = { x: x0 + (mirror ? sprite.w - 1 - sprite.ankle.x : sprite.ankle.x), y: y0 + sprite.ankle.y };
     this.head = { x: Math.round(fx), y: y0 + 2, foot: Math.round(fy) };
+  }
+
+  // Tomado, volando, caído o levantándose: el sprite se gira y se estira.
+  drawTossed(b) {
+    const ch = this.ch;
+    const ts = this.toss;
+    const t = this.t;
+    const [fx, fy] = proj(ch.x, ch.y, ch.z);
+    const sq = ts.squash;
+    let view = "front";
+    let pose = "stand";
+    let mood = "surprised";
+    let frame = Math.floor(t * 12) % 4;
+    let ang = 0;
+    let sx = 1;
+    let sy = 1;
+    let pivY = 17; // centro de la panza
+    let at = [fx, fy - 13];
+    let wide = 1;
+    if (ts.phase === "held") {
+      pose = "dangle";
+      ang = ts.ang;
+      pivY = 2; // de la coronilla
+      at = [fx, fy - HANG];
+      const k = t - ts.since;
+      const st = 0.22 * Math.cos(k * 22) * Math.exp(-k * 7); // estirón al levantarlo
+      sy = 1 + st;
+      sx = 1 - st * 0.5;
+      if (t - this.chainTautAt < 0.1) at[0] += Math.floor(t * 24) % 2 ? 1 : -1; // forcejea con la cadena
+    } else if (ts.phase === "air") {
+      pose = "flail";
+      ang = ts.ang;
+      if (t - this.chainYankAt < 0.4) mood = "hurt";
+      sx = 1 + sq * 0.3;
+      sy = 1 - sq * 0.3;
+    } else if (ts.phase === "soft") {
+      pose = "crouch";
+      pivY = 30;
+      at = [fx, fy];
+      sx = 1 + sq * 0.2;
+      sy = 1 - sq * 0.25;
+    } else if (ts.phase === "shake") {
+      mood = "hurt";
+      pivY = 30;
+      at = [fx + (Math.floor(t * 20) % 2 ? 1 : -1), fy]; // se sacude el polvo
+    } else if (ts.kind === "trasero") {
+      if (ts.phase === "down") {
+        pose = "sit";
+        mood = "dizzy";
+        pivY = 25;
+        at = [fx, fy];
+        sx = 1 + sq * 0.3;
+        sy = 1 - sq * 0.35;
+      } else {
+        const k = clamp((t - ts.start) / 0.5, 0, 1);
+        mood = "hurt";
+        pivY = 30;
+        at = [fx, fy - Math.sin(k * Math.PI) * 4];
+      }
+    } else {
+      // de guata (se ve su espalda) o de espalda (se le ve la cara mirando al techo)
+      const lie = (ts.side * Math.PI) / 2;
+      mood = "dizzy";
+      if (ts.phase === "down") {
+        view = ts.kind === "guata" ? "back" : "front";
+        if (ts.kind === "guata") (pose = "walk"), (frame = Math.floor(t * 6) % 4); // patalea un poquito
+        ang = lerp(ts.from, lie, ease(clamp((t - ts.landAt) / 0.12, 0, 1)));
+        at = [fx, fy - 7];
+        sx = 1 - sq * 0.35;
+        sy = 1 + sq * 0.2;
+        wide = 1.7;
+      } else {
+        const k = ease(clamp((t - ts.start) / 0.5, 0, 1));
+        view = ts.kind === "guata" && k < 0.5 ? "back" : "front";
+        mood = "hurt";
+        ang = lerp(lie, 0, k);
+        at = [fx, lerp(fy - 7, fy - 13, k) - Math.sin(k * Math.PI) * 3];
+        wide = lerp(1.7, 1, k);
+      }
+    }
+    // sombra (más chica si está alto, más larga si está acostado)
+    const [shx, shy] = proj(ch.x, ch.y, 0);
+    const sh = clamp(1 - ch.z / 70, 0.45, 1);
+    for (let y = -2; y <= 2; y++) for (let x = -12; x <= 12; x++) if ((x / (6.5 * sh * wide)) ** 2 + (y / (2.4 * sh)) ** 2 <= 1) b.dim(shx + x, shy + y, 0.3 * sh);
+
+    const sprite = buildSprite({ view, pose, frame, mood, t });
+    const map = blitX(b, sprite, at[0], at[1], 14, pivY, ang, sx, sy);
+    this.dispAng = ang;
+    const [ax, ay] = map(sprite.ankle.x + 0.5, sprite.ankle.y + 0.5);
+    this.ankle = { x: Math.round(ax), y: Math.round(ay) };
+    const [hx, hy] = map(14, 9);
+    this.starAt = { x: hx, y: hy - (ts.phase === "down" && ts.kind !== "trasero" ? 4 : 9) };
+    const [cx, cy] = map(14, 17);
+    this.head = { x: Math.round(cx), y: Math.round(cy) - 14, foot: Math.round(cy) + 13 };
   }
 
   // La única luz: la bombilla pelada. Sin energía, se apaga.
@@ -1734,11 +1963,11 @@ export class Scene {
   }
 
   drawEmote(b) {
-    if (this.toss?.phase === "dizzy" && this.toss.hard) {
+    if (this.toss?.phase === "down" && this.starAt) {
       for (let i = 0; i < 3; i++) {
         const a = this.t * 6 + i * 2.1;
-        const x = this.head.x + Math.cos(a) * 8;
-        const y = this.head.y - 2 + Math.sin(a) * 2;
+        const x = this.starAt.x + Math.cos(a) * 8;
+        const y = this.starAt.y + Math.sin(a) * 2;
         b.set(x, y, col("#ffe066")), b.set(x - 1, y, col("#ffe066")), b.set(x + 1, y, col("#ffe066")), b.set(x, y - 1, col("#ffe066")), b.set(x, y + 1, col("#ffe066"));
       }
     }
