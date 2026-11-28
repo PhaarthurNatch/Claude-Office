@@ -262,7 +262,7 @@ export function buildSprite(o = {}) {
   const hug = pose === "hug";
   const dangle = pose === "dangle"; // colgando de tu dedo
   const flail = pose === "flail"; // brazos y piernas abiertos, volando
-  const drop = pose === "kneel" ? 5 : crouch ? 4 : hug ? 6 : 0; // cuánto baja el cuerpo
+  const drop = pose === "kneel" ? 7 : crouch ? 4 : hug ? 6 : 0; // cuánto baja el cuerpo (arrodillado, inclinado hacia adelante)
   const special = dangle || flail || arm === "strapped"; // brazos que se dibujan aparte
   const bob = walk && frame % 2 === 1 ? -1 : 0;
   const P = (x, y, c) => {
@@ -273,18 +273,41 @@ export function buildSprite(o = {}) {
   const U = (x, y, c) => P(x, y + bob + drop, c); // parte de arriba (baja si está agachado)
 
   // Piernas, flaquitas
+  const sole = col("#b4cc8a"); // planta del pie (más clarita)
+  const kneel = pose === "kneel";
   if (sit && back) {
-    // sentado de trasero visto por detrás: las piernas cuelgan por delante y no se ven;
-    // solo asoma un poquito de pie a cada lado
-    P(9, 23, PAL.G), P(16, 23, PAL.G);
+    // Sentado visto por detrás (en el balde): las nalgas, más anchas que la cintura, apoyadas
+    // en el borde, y las rodillas asomando a los lados; las piernas cuelgan por delante.
+    for (let y = 22; y <= 24; y++) for (let x = 8; x <= 17; x++) {
+      if ((y === 24 && (x === 8 || x === 17)) || (x === 12 || x === 13 ? y >= 23 : false)) continue;
+      P(x, y, x === 12 || x === 13 ? PAL.G : x < 12 ? PAL.g : PAL.G);
+    }
+    P(6, 22, PAL.g), P(7, 22, PAL.g), P(18, 22, PAL.G), P(19, 22, PAL.G); // rodillas a los lados
   } else if (sit) {
-    for (let y = 22; y <= 24; y++) P(11, y, PAL.g), P(14, y, PAL.g);
-    P(10, 25, PAL.g), P(11, 25, PAL.g), P(14, 25, PAL.g), P(15, 25, PAL.g);
+    // Sentado en el piso mirando hacia ti: piernas abiertas hacia adelante (en V)
+    // y las plantas de los pies a la vista.
+    for (const [x, y] of [[10, 22], [9, 23], [8, 24], [7, 25]]) P(x, y, PAL.g), P(x + 1, y, PAL.g);
+    for (const [x, y] of [[15, 22], [16, 23], [17, 24], [18, 25]]) P(x, y, PAL.G), P(x - 1, y, PAL.G);
+    for (const [x, y] of [[5, 25], [6, 25], [5, 26], [6, 26], [6, 27]]) P(x, y, sole);
+    for (const [x, y] of [[19, 25], [20, 25], [19, 26], [20, 26], [19, 27]]) P(x, y, sole);
+    P(4, 25, PAL.g), P(21, 25, PAL.G); // deditos
+  } else if (kneel) {
+    // Arrodillado: muslos hacia adelante y las rodillas en el suelo; los pies quedan atrás.
+    for (const [x, y] of [[9, 27], [8, 28], [9, 28], [10, 28], [7, 29], [8, 29], [9, 29], [10, 29]]) P(x, y, PAL.g);
+    for (const [x, y] of [[16, 27], [15, 28], [16, 28], [17, 28], [15, 29], [16, 29], [17, 29], [18, 29]]) P(x, y, PAL.G);
   } else if (crouch) {
     for (const [x, y] of [[10, 25], [9, 26], [16, 25], [17, 26], [10, 27], [11, 27], [15, 27], [16, 27], [10, 28], [11, 28], [15, 28], [16, 28]]) P(x, y, PAL.g);
   } else if (hug) {
-    for (let x = 10; x <= 16; x++) P(x, 28, PAL.G);
-    P(10, 27, PAL.g), P(16, 27, PAL.g);
+    // Sentado abrazando las rodillas: el poto en el suelo y los pies juntos adelante.
+    for (let x = 10; x <= 15; x++) P(x, 28, PAL.G);
+    if (!back) {
+      for (const [x, y] of [[8, 27], [9, 27], [10, 27], [8, 28], [9, 28]]) P(x, y, sole);
+      for (const [x, y] of [[15, 27], [16, 27], [17, 27], [16, 28], [17, 28]]) P(x, y, sole);
+      P(7, 28, PAL.g), P(18, 28, PAL.G); // deditos
+    } else {
+      // de espaldas se ve la espalda curvada y los talones asomando a los lados
+      P(8, 28, PAL.G), P(17, 28, PAL.G);
+    }
   } else if (dangle) {
     // piernas colgando, pataleando
     const k = frame % 2;
@@ -304,8 +327,8 @@ export function buildSprite(o = {}) {
     P(14, 28 - rUp, PAL.G), P(15, 28 - rUp, PAL.G);
   }
 
-  // Trapo gris de taparrabos
-  for (let x = 10; x <= 15; x++) {
+  // Trapo gris de taparrabos (abrazando las rodillas de frente queda tapado por las piernas)
+  if (!(hug && !back)) for (let x = 10; x <= 15; x++) {
     U(x, 21, PAL.r);
     U(x, 22, x === 15 ? PAL.R : PAL.r);
     if (x % 2 === 0 || x === 15) U(x, 23, PAL.R);
@@ -324,11 +347,19 @@ export function buildSprite(o = {}) {
     U(17, 21, PAL.G);
     if (!back) U(16, 18, PAL.b); // curita en el brazo
   };
-  if (hug) {
-    // rodillas arriba y brazos abrazándolas
-    for (const [x, y] of [[10, 18], [11, 17], [12, 17], [13, 17], [14, 17], [15, 18], [10, 19], [11, 18], [12, 18], [13, 18], [14, 18], [15, 19]]) U(x, y, PAL.g);
-    for (let x = 9; x <= 16; x++) U(x, 19, x === 9 || x === 16 ? PAL.G : PAL.g);
-    U(9, 18, PAL.g), U(16, 18, PAL.G);
+  if (hug && !back) {
+    // dos rodillas redondas frente al pecho, con los brazos rodeándolas
+    for (const cx of [10.5, 14.5]) {
+      for (let y = 16; y <= 20; y++) for (let x = Math.floor(cx - 2); x <= Math.ceil(cx + 2); x++) {
+        if (((x + 0.5 - cx) / 2.2) ** 2 + ((y + 0.5 - 18) / 2.4) ** 2 <= 1) U(x, y, y <= 16 || x + 0.5 < cx - 1 ? PAL.L : PAL.g);
+      }
+    }
+    U(12, 17, PAL.G), U(12, 18, PAL.G), U(12, 19, PAL.G); // entre las rodillas
+    for (let x = 8; x <= 17; x++) U(x, 19, x === 8 || x === 17 ? PAL.G : PAL.G); // brazos que las abrazan
+    U(8, 18, PAL.g), U(17, 18, PAL.G);
+  } else if (hug) {
+    // de espaldas: la espalda curvada hacia adelante y los codos a los lados
+    U(8, 17, PAL.g), U(8, 18, PAL.g), U(17, 17, PAL.G), U(17, 18, PAL.G);
   } else {
     if (!special && (arm !== "reach" || back)) leftArm();
     if (!special && (["none", "pet", "mirror"].includes(arm) || back)) rightArm();
