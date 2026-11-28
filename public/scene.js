@@ -745,6 +745,12 @@ const SPOTS = {
   vr: { x: 75, y: 8.5, z: 0, pose: "sit", view: "front" }, // sentado en el piso con la espalda pegada al radiador
 };
 const BOWL = { x: 23, y: 37 }; // plato de perro con agua
+// dónde gotean los tubos (uniones del tubo de la pared izquierda y el tubo de arriba a la derecha)
+const DRIPS = [
+  { x: 4.6, y: 75.5, z: 20 },
+  { x: 4.6, y: 75.5, z: 56 },
+  { x: 60, y: 3.2, z: 63.8 },
+];
 const PAPER = { y0: 14, y1: 42, z0: 20, z1: 40 }; // su dibujo grande pegado en la pared izquierda
 
 // El dibujo de la pared: tú y él comiendo helado bajo el sol, con una casita. Hecho a mano, con plumón.
@@ -1280,14 +1286,19 @@ export class Scene {
     }
     if (!inMicro && this.burn > 0.4 && doing !== "sleep" && Math.random() < dt * 0.15) this.sfx("cough");
     // sonidos del sótano
-    if (t > (this.nextPipe ?? 20)) {
-      this.env(Math.random() < 0.6 ? "gurgle" : "knock", 0.7);
-      this.nextPipe = t + (doing === "pipes" ? 3 + Math.random() * 4 : 40 + Math.random() * 60);
+    if (t > (this.nextPipe ?? 30)) {
+      // los tubos suenan de vez en cuando… y gotean justo cuando suenan
+      const gurgle = Math.random() < 0.6;
+      this.env(gurgle ? "gurgle" : "knock", 0.55);
+      const src = DRIPS[Math.floor(Math.random() * DRIPS.length)];
+      const n = gurgle ? 2 + Math.floor(Math.random() * 2) : 1;
+      for (let i = 0; i < n; i++) setTimeout(() => this.drip(src), 150 + i * (250 + Math.random() * 300));
+      this.nextPipe = t + (doing === "pipes" ? 8 + Math.random() * 7 : 90 + Math.random() * 90);
     }
     if (t > (this.nextTick ?? 12)) this.env("tick", 0.8), (this.nextTick = t + 20 + Math.random() * 40);
-    if (t > (this.nextBzz || 0)) {
-      this.env("bzz", this.bee.mode === "attack" ? 1.6 : 0.8);
-      this.nextBzz = t + (this.bee.mode === "attack" ? 0.6 : 3 + Math.random() * 4);
+    if (t > (this.nextBzz ?? 8)) {
+      this.env("bzz", this.bee.mode === "attack" ? 1.1 : 0.5);
+      this.nextBzz = t + (this.bee.mode === "attack" ? 1.5 : 12 + Math.random() * 13);
     }
     if (!this.roach.dead && this.roach.wait <= 0 && Math.random() < dt * 0.3) this.env("skitter");
     if ((doing === "draw" || (this.mode === "work" && ch.arrived)) && t > (this.nextScribble || 0)) {
@@ -1352,9 +1363,18 @@ export class Scene {
 
     for (const p of this.particles) {
       p.life += dt;
+      if (p.hold > 0) {
+        p.hold -= dt;
+        continue;
+      }
       if (p.grav) p.vy += p.grav * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      // la gota llega al piso: salpica en el charquito
+      if (p.type === "drip" && p.y >= p.floorY) {
+        p.life = p.max;
+        for (let i = 0; i < 3; i++) this.spawn("splash", p.x, p.floorY);
+      }
     }
     this.particles = this.particles.filter((p) => p.life < p.max);
   }
@@ -1397,6 +1417,14 @@ export class Scene {
     if (!f) return 1;
     const step = f.steps.find((s) => this.t >= s.from && this.t < s.to);
     return step ? step.level : 1;
+  }
+
+  // Una gota que se forma en la unión del tubo y cae al piso.
+  drip(src) {
+    const [sx, sy] = proj(src.x, src.y, src.z);
+    const [, fy] = proj(src.x, src.y, 0);
+    // primero se va formando colgada del tubo; después cae
+    this.particles.push({ type: "drip", x: sx, y: sy, vx: 0, vy: 0, grav: 220, life: 0, max: 3.5, seed: Math.random() * 10, floorY: fy, hold: 0.5 });
   }
 
   // Una abejita que vuela por el sótano. De vez en cuando le pica.
@@ -1518,6 +1546,7 @@ export class Scene {
     if (type === "dust") Object.assign(p, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, max: 3.5 });
     if (type === "z") Object.assign(p, { vx: -3 - Math.random() * 3, vy: -8, max: 2 });
     if (type === "sound") Object.assign(p, { vx: 6, vy: -2, max: 1.2 });
+    if (type === "splash") Object.assign(p, { vx: (Math.random() - 0.5) * 18, vy: -10 - Math.random() * 8, max: 0.3, grav: 90 });
     if (type === "smoke") Object.assign(p, { vx: (Math.random() - 0.5) * 4, vy: -7, max: 1.6 });
     if (type === "spark2") Object.assign(p, { vx: (Math.random() - 0.5) * 50, vy: -20 - Math.random() * 25, max: 0.7, grav: 120 });
     if (type === "bubble") Object.assign(p, { vx: 0, vy: -10, max: 1.4 });
@@ -2379,6 +2408,12 @@ export class Scene {
       return col("#e9e4d6");
     });
     fillTop(b, 70, 78, 80, 86, 0.2, (x, y, z, px, py) => (hash(px, py) > 0.8 ? col("#bdb8ab") : col("#dcd7c9")));
+    // charquitos bajo las goteras
+    for (const d of DRIPS) {
+      const [px, py] = proj(d.x, d.y, 0);
+      ellipse(b, px, py, 3.2, 1.3, col("#262a2e"));
+      b.set(px - 1, py, col("#3a4148"));
+    }
     // el pedacito de tiza con que la dibujó, en el piso bajo la ventana
     {
       const [tx, ty] = proj(36, 4, 0);
@@ -3073,7 +3108,14 @@ export class Scene {
       const wob = Math.round(Math.sin(p.life * 5 + p.seed) * 1.5);
       if (p.type === "heart") glyph(b, "heart", p.x + wob - 2, p.y, col("#ff6b8a"), k < 0.7 ? col("#ffffff") : 0);
       else if (p.type === "z") glyph(b, "z", p.x + wob, p.y, col("#cfd6e6"));
-      else if (p.type === "smoke") {
+      else if (p.type === "drip") {
+        // gotita: se hincha colgando del tubo y cae alargada
+        b.set(p.x, p.y, col("#d8f0ff"));
+        if (p.hold <= 0.25) b.set(p.x, p.y + 1, col("#8fc8f0"));
+        if (p.vy > 40) b.set(p.x, p.y - 1, col("#6a9cc0")), b.set(p.x, p.y - 2, col("#4c7590")); // estela al caer
+      } else if (p.type === "splash") {
+        b.set(p.x, p.y, col("#a8dcff"));
+      } else if (p.type === "smoke") {
         const c = col(k < 0.4 ? "#8a8a86" : k < 0.75 ? "#6a6a66" : "#4e4e4b");
         b.set(p.x + wob, p.y, c);
         if (k > 0.3) b.set(p.x + wob + 1, p.y, c), b.set(p.x + wob, p.y - 1, c);
