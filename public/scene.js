@@ -1411,12 +1411,7 @@ export class Scene {
       const acc = clamp((ts.vfx - ts.pvx) / Math.max(dt, 0.001), -4000, 4000);
       ts.pvx = ts.vfx;
       let torque = -(600 / HANG) * Math.sin(ts.ang) - 3.2 * ts.av + (acc / HANG) * 0.9;
-      if (taut) {
-        // la cadena le tira el pie hacia el radiador
-        const [rx] = proj(CHAIN_FLOOR.x, CHAIN_FLOOR.y, 0);
-        const [px] = proj(ch.x, ch.y, ch.z);
-        torque += (rx < px ? 1 : -1) * 40;
-      }
+      ts.taut = taut;
       ts.av = clamp(ts.av + torque * dt, -14, 14);
       ts.ang = clamp(ts.ang + ts.av * dt, -1.4, 1.4);
     } else if (ts.phase === "air") {
@@ -1510,15 +1505,18 @@ export class Scene {
   // La cadena lo sujeta del tobillo: no puede alejarse del radiador más que su largo.
   keepOnChain(ts) {
     const ch = this.ch;
-    const dx = ch.x - 1.5 - CHAIN_FLOOR.x;
-    const dy = ch.y + 1 - CHAIN_FLOOR.y;
-    const dz = ch.z;
+    // se mide desde el radiador hasta su tobillo: el tope es justo cuando la cadena queda recta
+    const A = CHAIN_ANCHOR;
+    const max = (CHAIN_LEN + 4) * 0.99;
+    const dx = ch.x - 1.5 - A.x;
+    const dy = ch.y + 1 - A.y;
+    const dz = ch.z + 1 - A.z;
     const d = Math.hypot(dx, dy, dz);
-    if (d <= CHAIN_LEN) return false;
-    const k = CHAIN_LEN / d;
-    ch.x = CHAIN_FLOOR.x + 1.5 + dx * k;
-    ch.y = CHAIN_FLOOR.y - 1 + dy * k;
-    ch.z = dz * k;
+    if (d <= max) return false;
+    const k = max / d;
+    ch.x = A.x + 1.5 + dx * k;
+    ch.y = A.y - 1 + dy * k;
+    ch.z = Math.max(0, A.z - 1 + dz * k);
     this.chainTautAt = this.t;
     if (ts.phase === "air") {
       const nx = dx / d;
@@ -1872,16 +1870,47 @@ export class Scene {
         }
       }
     }
+    // Cuando un tramo ya no da más, queda estirado en línea recta entre sus puntas.
+    this.chainTaut = 0;
+    if (hang) {
+      this.straighten(0, hang.gi, seg);
+      this.straighten(hang.gi, N, seg);
+    } else this.straighten(0, N, seg);
+  }
+
+  straighten(i0, i1, seg) {
+    const pts = this.chain;
+    const a = pts[i0];
+    const b = pts[i1];
+    const D = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    const L = (i1 - i0) * seg;
+    // empieza a enderezarse al 93% del largo y queda recta al 98,5%
+    const k = clamp((D / L - 0.93) / 0.055, 0, 1);
+    this.chainTaut = Math.max(this.chainTaut, k);
+    if (k <= 0) return;
+    for (let i = i0 + 1; i < i1; i++) {
+      const f = (i - i0) / (i1 - i0);
+      const p = pts[i];
+      // lo que falta para estar recta: una comba chiquita que desaparece al estirarse del todo
+      const sag = (1 - k) * 3 * Math.sin(Math.PI * f);
+      const tx = lerp(a.x, b.x, f);
+      const ty = lerp(a.y, b.y, f);
+      const tz = Math.max(0, lerp(a.z, b.z, f) - sag);
+      p.x = lerp(p.x, tx, k);
+      p.y = lerp(p.y, ty, k);
+      p.z = lerp(p.z, tz, k);
+      // mientras más estirada, menos se mece
+      p.px = lerp(p.px, p.x, k);
+      p.py = lerp(p.py, p.y, k);
+      p.pz = lerp(p.pz, p.z, k);
+    }
   }
 
   drawChain(b) {
     if (!this.chain || !this.ankle) return;
     const pts = this.chain;
     const N = pts.length - 1;
-    const A = CHAIN_ANCHOR;
-    const E = pts[N];
-    // estirada: la distancia recta entre las puntas casi igual al largo
-    const taut = Math.hypot(E.x - A.x, E.y - A.y, E.z - A.z) > (CHAIN_LEN + 4) * 0.95;
+    const taut = this.chainTaut > 0.8; // estirada al máximo: se ve más clara
     const yank = this.t - this.chainYankAt < 0.25;
     // sombrita en el piso bajo los eslabones que cuelgan
     for (const p of pts) if (p.z > 1.5) {
@@ -2103,7 +2132,22 @@ export class Scene {
       const st = 0.22 * Math.cos(k * 22) * Math.exp(-k * 7); // estirón al levantarlo
       sy = 1 + st;
       sx = 1 - st * 0.5;
-      if (t - this.chainTautAt < 0.1) at[0] += Math.floor(t * 24) % 2 ? 1 : -1; // forcejea con la cadena
+      if (ts.taut) {
+        // la cadena no da más: el pie queda clavado donde termina la cadena
+        // y el cuerpo se estira hacia tu dedo
+        const [ax, ay] = proj(ch.x - 1.5, ch.y + 1, ch.z + 1);
+        const dx = ts.fx - ax;
+        const dy = ts.fy - ay;
+        const len = Math.hypot(dx, dy) || 1;
+        ang = Math.atan2(dx / len, -dy / len);
+        ts.ang = ang;
+        ts.av = 0;
+        pivX = 12.5;
+        pivY = 29.5;
+        at = [ax + (Math.floor(t * 24) % 2 ? 0.5 : -0.5), ay]; // forcejea
+        sy = clamp(len / 27, 1, 1.3);
+        sx = 1 / Math.sqrt(sy);
+      }
     } else if (ts.phase === "air") {
       pose = "flail";
       ang = ts.ang;
