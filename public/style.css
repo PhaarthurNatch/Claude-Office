@@ -44,13 +44,15 @@ html, body {
   padding-top: max(16px, var(--safe-top));
   padding-left: max(16px, var(--safe-left));
   background: #101a21;
+  overflow: hidden;
 }
 
 #scene {
   display: block;
   image-rendering: pixelated;
   cursor: pointer;
-  touch-action: manipulation;
+  touch-action: none; /* el zoom con dos dedos lo maneja la app */
+  transform-origin: 0 0;
 }
 
 .chat {
@@ -386,3 +388,69 @@ html, body {
 .msg .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .msg .pics img { max-width: 100%; max-height: 220px; border: 2px solid #0b1217; border-radius: 4px; cursor: zoom-in; }
 .msg.user .pics img { max-height: 120px; }
+
+/* Flecha para esconder el chat (arriba, al medio del panel) */
+.chat { position: relative; }
+.chat-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: #122029;
+  color: var(--muted);
+  cursor: pointer;
+}
+.chat-toggle:hover { color: var(--ink); }
+.chat-toggle .arrow {
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 7px solid currentColor; /* apunta hacia abajo: esconder */
+}
+.app.chat-hidden .chat-toggle .arrow { border-top: none; border-bottom: 7px solid currentColor; }
+.chat-toggle.unread::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.app.chat-hidden .chat > :not(.chat-toggle) { display: none !important; }
+.app.chat-hidden .chat-toggle { height: 30px; border-bottom: none; }
+
+/* En pantallas anchas el chat está al lado: la flecha apunta hacia el costado */
+@media not ((max-width: 860px) and (orientation: portrait)) {
+  @media (min-width: 601px) {
+    .chat-toggle .arrow { border: 7px solid transparent; border-right: none; border-left: 7px solid currentColor; }
+    .app.chat-hidden .chat-toggle .arrow { border: 7px solid transparent; border-left: none; border-right: 7px solid currentColor; }
+    .app.chat-hidden .chat { width: 34px; }
+    .app.chat-hidden .chat-toggle { height: 100%; align-items: flex-start; padding-top: max(14px, var(--safe-top)); }
+  }
+}
+
+/* Celular en vertical con el chat escondido: la escena usa toda la pantalla */
+@media (max-width: 860px) and (orientation: portrait), (max-width: 600px) {
+  .app.chat-hidden .stage { flex: 1 1 auto; height: auto; max-height: none; }
+  .app.chat-hidden .chat { flex: 0 0 auto; padding-bottom: var(--safe-bottom); }
+}
+
+.zoom-reset {
+  position: absolute;
+  right: max(10px, var(--safe-right));
+  bottom: 10px;
+  z-index: 2;
+  padding: 6px 10px;
+  border: 2px solid #0b1217;
+  border-radius: 4px;
+  background: rgba(22, 35, 45, 0.92);
+  box-shadow: 3px 3px 0 #0b1217;
+  color: var(--ink);
+  font: 13px var(--pixel);
+  cursor: pointer;
+}

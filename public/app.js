@@ -940,3 +940,139 @@ function maybeGiftDrawing(text) {
 }
 
 resumePending();
+
+// ---------- Esconder el chat ----------
+const CHAT_HIDDEN_KEY = "claude-office:chat-hidden";
+const appEl = document.querySelector(".app");
+const chatToggle = document.getElementById("chattoggle");
+function setChatHidden(hidden) {
+  appEl.classList.toggle("chat-hidden", hidden);
+  chatToggle.setAttribute("aria-expanded", String(!hidden));
+  const label = hidden ? "Mostrar el chat" : "Esconder el chat";
+  chatToggle.setAttribute("aria-label", label);
+  chatToggle.title = label;
+  if (!hidden) {
+    chatToggle.classList.remove("unread");
+    log.scrollTop = log.scrollHeight;
+  } else if (document.activeElement === input) input.blur();
+  store.set(CHAT_HIDDEN_KEY, hidden ? "1" : "0");
+}
+chatToggle.addEventListener("click", () => setChatHidden(!appEl.classList.contains("chat-hidden")));
+setChatHidden(store.get(CHAT_HIDDEN_KEY) === "1");
+// Si llega un mensaje con el chat escondido, la flecha muestra un puntito.
+new MutationObserver(() => {
+  if (appEl.classList.contains("chat-hidden")) chatToggle.classList.add("unread");
+}).observe(log, { childList: true });
+
+// ---------- Zoom con dos dedos (y con la rueda del mouse) ----------
+{
+  const canvas = document.getElementById("scene");
+  const resetBtn = document.getElementById("zoomreset");
+  const MAX = 5;
+  let z = 1;
+  let tx = 0;
+  let ty = 0;
+  const pointers = new Map();
+  let gesture = null;
+  let moved = false;
+
+  const apply = () => {
+    const w = canvas.offsetWidth;
+    const h = canvas.offsetHeight;
+    z = Math.min(MAX, Math.max(1, z));
+    // la vista no se sale del dibujo
+    tx = Math.min(0, Math.max(w - w * z, tx));
+    ty = Math.min(0, Math.max(h - h * z, ty));
+    if (z < 1.02) z = 1, tx = 0, ty = 0;
+    canvas.style.transform = z === 1 ? "" : `translate(${tx}px, ${ty}px) scale(${z})`;
+    resetBtn.hidden = z === 1;
+  };
+  // esquina del dibujo sin zoom, en coordenadas de la pantalla
+  const origin = () => {
+    const r = canvas.getBoundingClientRect();
+    return { x: r.left - tx, y: r.top - ty };
+  };
+  const startGesture = () => {
+    const pts = [...pointers.values()];
+    const o = origin();
+    if (pts.length >= 2) {
+      const [a, b] = pts;
+      const mx = (a.x + b.x) / 2 - o.x;
+      const my = (a.y + b.y) / 2 - o.y;
+      gesture = { kind: "pinch", d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: z, px: (mx - tx) / z, py: (my - ty) / z };
+    } else if (pts.length === 1) {
+      gesture = { kind: "pan", x0: pts[0].x, y0: pts[0].y, tx0: tx, ty0: ty };
+    } else gesture = null;
+  };
+
+  canvas.addEventListener("pointerdown", (e) => {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) moved = false;
+    if (pointers.size >= 2) moved = true;
+    startGesture();
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!gesture) return;
+    const pts = [...pointers.values()];
+    if (gesture.kind === "pinch" && pts.length >= 2) {
+      const [a, b] = pts;
+      const o = origin();
+      z = gesture.z0 * (Math.hypot(a.x - b.x, a.y - b.y) / gesture.d0);
+      z = Math.min(MAX, Math.max(1, z));
+      tx = (a.x + b.x) / 2 - o.x - gesture.px * z;
+      ty = (a.y + b.y) / 2 - o.y - gesture.py * z;
+      apply();
+    } else if (gesture.kind === "pan" && z > 1) {
+      const dx = e.clientX - gesture.x0;
+      const dy = e.clientY - gesture.y0;
+      if (Math.hypot(dx, dy) > 6) moved = true;
+      if (moved) {
+        tx = gesture.tx0 + dx;
+        ty = gesture.ty0 + dy;
+        apply();
+      }
+    }
+  });
+  const lift = (e) => {
+    if (!pointers.delete(e.pointerId)) return;
+    startGesture();
+  };
+  canvas.addEventListener("pointerup", lift);
+  canvas.addEventListener("pointercancel", lift);
+  canvas.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && lift(e));
+  // Después de arrastrar o pellizcar no cuenta como toque al duende.
+  canvas.addEventListener(
+    "click",
+    (e) => {
+      if (moved) {
+        e.stopImmediatePropagation();
+        moved = false;
+      }
+    },
+    true,
+  );
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const o = origin();
+      const mx = e.clientX - o.x;
+      const my = e.clientY - o.y;
+      const px = (mx - tx) / z;
+      const py = (my - ty) / z;
+      z = Math.min(MAX, Math.max(1, z * Math.exp(-e.deltaY * 0.0015)));
+      tx = mx - px * z;
+      ty = my - py * z;
+      apply();
+    },
+    { passive: false },
+  );
+  resetBtn.addEventListener("click", () => {
+    z = 1;
+    apply();
+  });
+  // si cambia el tamaño (teclado, chat escondido, girar el celular) la vista se reacomoda
+  new ResizeObserver(apply).observe(canvas);
+}
