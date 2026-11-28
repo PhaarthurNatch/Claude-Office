@@ -227,7 +227,20 @@ const PAL = {
   s: col("#9aa0a6"), // grillete
   S: col("#5a6068"),
   y: col("#ffd84a"), // crayón amarillo
+  v: col("#6e4a8e"), // ojo morado
+  V: col("#4b3066"),
 };
+
+// Ojo morado alrededor del ojo en (x, y0..y0+3): más oscuro abajo y hacia afuera.
+function bruise(put, x, y0) {
+  for (let y = y0 - 1; y <= y0 + 4; y++) {
+    for (let xx = x - 1; xx <= x + 3; xx++) {
+      const corner = (xx === x - 1 || xx === x + 3) && (y === y0 - 1 || y === y0 + 4);
+      if (corner) continue;
+      put(xx, y, y >= y0 + 3 || xx === x + 3 ? PAL.V : PAL.v);
+    }
+  }
+}
 
 // Pose: stand | walk | sit (en el balde) | crouch (agachado) | hug (abrazando las rodillas)
 // Brazos: none | wave | talk | chin | reach (mano arriba) | ear (oreja en el tubo) | pet (mano al suelo)
@@ -237,7 +250,8 @@ export function buildSprite(o = {}) {
   const SX = 1;
   const SY = 2;
   const g = new Uint32Array(W * H);
-  const { view = "front", pose = "stand", frame = 0, mood = "neutral", blink = false, mouth = 0, arm = "none", look = 0, t = 0 } = o;
+  // flip: el dibujo se va a mostrar volteado; así el ojo morado queda siempre en su ojo izquierdo.
+  const { view = "front", pose = "stand", frame = 0, mood = "neutral", blink = false, mouth = 0, arm = "none", look = 0, t = 0, flip = false } = o;
   const back = view === "back";
   const walk = pose === "walk";
   const sit = pose === "sit";
@@ -358,6 +372,9 @@ export function buildSprite(o = {}) {
     // Cara: ojos negros grandes y separados, boca chiquita
     const le = 8 + look;
     const re = 16 + look;
+    // su ojo izquierdo (a la derecha de quien lo mira) está morado
+    const hurt = flip ? le : re;
+    bruise(U, hurt, 7);
     const eyeAt = (x, up = 0) => {
       U(x + 1, 7 - up, PAL.e);
       for (let xx = x; xx <= x + 2; xx++) U(xx, 8 - up, PAL.e), U(xx, 9 - up, PAL.e);
@@ -379,7 +396,7 @@ export function buildSprite(o = {}) {
       eyeAt(re, up);
     }
     // ojeras de cansancio
-    for (const x of [le, re]) U(x, 11, PAL.G), U(x + 2, 11, PAL.G);
+    for (const x of [le, re]) if (x !== hurt) U(x, 11, PAL.G), U(x + 2, 11, PAL.G);
     if (mood === "sad") U(le - 1, 6, PAL.G), U(le, 5, PAL.G), U(re + 3, 6, PAL.G), U(re + 2, 5, PAL.G);
 
     let mouthPx;
@@ -432,7 +449,8 @@ function buildProne({ blink = false, t = 0 }) {
   }
   for (const [x, y] of [[2, 8], [1, 8], [0, 9], [1, 9], [22, 8], [23, 8], [24, 9], [23, 9]]) P(x, y, PAL.g);
   P(14, 5, PAL.b), P(15, 5, PAL.b), P(16, 5, PAL.b);
-  // ojos mirando hacia abajo, al papel
+  // ojos mirando hacia abajo, al papel (el de la derecha, morado)
+  bruise(P, 14, 9);
   for (const x of [7, 14]) {
     if (blink) for (let xx = x; xx <= x + 2; xx++) P(xx, 11, PAL.e);
     else for (let xx = x; xx <= x + 2; xx++) P(xx, 10, PAL.e), P(xx, 11, PAL.e);
@@ -1202,6 +1220,7 @@ export class Scene {
         arm,
         look: ch.moving ? 1 : ch.look,
         t,
+        flip: ch.mirror,
       });
       mirror = ch.mirror;
     }
@@ -1436,6 +1455,7 @@ export function makeDrawing(kind = "nosotros") {
     crayon("#6f9a45", [[x - 22, y - 74], [x - 48, y - 84], [x - 24, y - 64]], 4, true);
     crayon("#6f9a45", [[x + 22, y - 74], [x + 48, y - 84], [x + 24, y - 64]], 4, true);
     crayon("#1a1a1a", circle(x - 9, y - 72, 4), 4, true);
+    crayon("#7d52a6", circle(x + 9, y - 71, 8), 4, true); // su ojo morado
     crayon("#1a1a1a", circle(x + 9, y - 72, 4), 4, true);
     crayon("#6f9a45", [[x, y - 46], [x, y - 18]], 6);
     crayon("#8b8b82", [[x - 8, y - 22], [x + 8, y - 22]], 6);
