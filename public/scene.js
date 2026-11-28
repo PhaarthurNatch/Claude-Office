@@ -1011,6 +1011,7 @@ export class Scene {
 
   // Modo código: se tira al piso a "trabajar" con sus crayones mientras Claude Code trabaja.
   startWorking() {
+    if (this.placed) this.leavePlaced();
     this.mode = "work";
     this.thinking = false;
     this.speech = { full: "", shown: 0, active: false, done: false, hideAt: 0 };
@@ -1086,8 +1087,22 @@ export class Scene {
     this.goTo("center");
   }
 
+  // Sale del microondas o del radiador: elige otra cosa que hacer (nunca vuelve ahí por su cuenta).
+  leavePlaced() {
+    this.placed = null;
+    if (ACTIVITIES[this.activity]?.keep) {
+      this.activity = this.pickActivity();
+      this.activityUntil = this.activityDuration(this.activity);
+    }
+  }
+
   goTo(name) {
     const ch = this.ch;
+    // él nunca se mete solo al microondas ni se amarra solo al radiador
+    if (ACTIVITIES[name]?.keep && this.placed !== name) {
+      this.leavePlaced();
+      name = this.mode === "life" ? ACTIVITIES[this.activity].spot : "center";
+    }
     if (ch.spot === name && (ch.arrived || ch.path.length)) return;
     const to = SPOTS[name];
     const path = [];
@@ -1152,8 +1167,10 @@ export class Scene {
       ch.sitT = Math.min(1, ch.sitT + dt * 4);
     }
 
+    if (ACTIVITIES[this.activity]?.keep && this.placed !== this.activity) this.leavePlaced();
     // Su rutina: cuando termina una actividad, elige otra.
     if (this.mode === "life" && !this.toss && ch.arrived && t > this.activityUntil) {
+      if (this.placed) this.placed = null;
       this.activity = this.pickActivity();
       this.activityUntil = this.activityDuration(this.activity);
       // cada noche duerme acurrucado de un lado distinto: de frente o de espaldas, cabeza a la pared o hacia adentro
@@ -1749,6 +1766,8 @@ export class Scene {
 
   grab(cx, cy) {
     const ch = this.ch;
+    // si lo sacas del radiador tomándolo, ya no vuelve ahí solo
+    if (this.placed) this.leavePlaced();
     const [lx, ly] = this.toLow(cx, cy);
     const z = this.toss ? ch.z : ch.seat ? ch.seat.z * ease(ch.sitT) : 0;
     const [fx, fy] = proj(ch.x, ch.y, z);
@@ -1814,6 +1833,7 @@ export class Scene {
     this.toss = null;
     this.mode = "life";
     this.activity = "micro";
+    this.placed = "micro"; // solo tú lo puedes meter ahí
     this.activityUntil = Infinity;
     Object.assign(ch, { x: SPOTS.micro.x, y: SPOTS.micro.y, z: 0, spot: "micro", path: [], arrived: true, seat: null, moving: false });
     this.quip("curious", true);
@@ -1823,6 +1843,7 @@ export class Scene {
   // Tocas el microondas: se abre la puerta y sale.
   exitMicro() {
     const ch = this.ch;
+    this.placed = null;
     this.activity = this.pickActivity();
     this.activityUntil = this.activityDuration(this.activity);
     Object.assign(ch, { x: SPOTS.micro.x + 3, y: SPOTS.micro.y, spot: null, arrived: true, view: "front" });
@@ -1845,6 +1866,7 @@ export class Scene {
     this.toss = null;
     this.mode = "life";
     this.activity = "vr";
+    this.placed = "vr"; // solo tú lo puedes amarrar
     this.activityUntil = this.activityDuration("vr");
     Object.assign(ch, { x: SPOTS.vr.x, y: SPOTS.vr.y, z: 0, spot: "vr", path: [], arrived: true, seat: SPOTS.vr, sitT: 1, moving: false, view: "front", mirror: false });
     this.quip("wee", true);
@@ -1852,6 +1874,7 @@ export class Scene {
   }
 
   freeVR() {
+    this.placed = null;
     this.activityUntil = 0; // vuelve a su rutina
     this.puff();
     this.quip("sigh", true);
