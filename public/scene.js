@@ -244,7 +244,6 @@ function bruise(put, x, y0) {
   }
 }
 
-const OUCH = ["¡ay!", "auch…", "ay… ¿por qué?", "¡ay! eso dolió…", "ay, ay…"];
 
 // Pose: stand | walk | sit (en el balde) | crouch (agachado) | hug (abrazando las rodillas)
 // Brazos: none | wave | talk | chin | reach (mano arriba) | ear (oreja en el tubo) | pet (mano al suelo)
@@ -737,9 +736,9 @@ const CHAIN_LINKS = 30; // la cadena se simula como 30 eslabones con peso
 const HANG = 28; // de la coronilla a los pies, colgando de tu dedo
 const NECK = 13; // altura del collar sobre sus pies
 const FALLS = {
-  guata: { label: "cayó de guata", lines: ["mmf… de guatita…", "¡ay, mi guata!"] },
-  espalda: { label: "cayó de espalda", lines: ["uy… veo estrellitas…", "ay… mi espaldita…"] },
-  trasero: { label: "cayó sentado", lines: ["¡ay, mi potito!", "auch… de poto…"] },
+  guata: { label: "cayó de guata", sound: "grunt" },
+  espalda: { label: "cayó de espalda", sound: "dizzy" },
+  trasero: { label: "cayó sentado", sound: "hurt" },
 };
 
 const ACTIVITIES = {
@@ -885,7 +884,7 @@ export class Scene {
   setChatOpen(open) {
     if (this.chatOpen === open) return;
     this.chatOpen = open;
-    if (!open && this.mode === "attend" && !this.thinking && this.speech.done) this.quip(["bueno…", "voy a lo mío…", "chao…"]);
+    if (!open && this.mode === "attend" && !this.thinking && this.speech.done) this.quip("sigh");
   }
 
   // Uso del plan (0 a 1). Si sube, el próximo parpadeo llega antes.
@@ -1027,6 +1026,7 @@ export class Scene {
     if (this.mode === "life" && ACTIVITIES[this.activity]?.keep) return;
     if (this.mode === "life" && ACTIVITIES[this.activity]?.sleep) {
       this.emote = { name: "bang", color: col("#ffd36b"), start: this.t, until: this.t + 1.2 };
+      this.sfx("surprise");
     }
     this.mode = "attend";
     this.goTo("center");
@@ -1119,9 +1119,21 @@ export class Scene {
     const sp = this.speech;
     if (sp.active && sp.shown < sp.full.length) {
       const backlog = sp.full.length - sp.shown;
-      const cps = backlog > 220 ? 90 : backlog > 120 ? 55 : 30;
+      const cps = backlog > 220 ? 90 : backlog > 120 ? 55 : 22;
       sp.shown = Math.min(sp.full.length, sp.shown + cps * dt);
       sp.hideAt = 0;
+      const i = Math.floor(sp.shown);
+      const c = sp.full[i] || "";
+      if (!sp.gesture && (c === "(" || c === "*")) sp.gesture = c === "(" ? ")" : "*";
+      if (sp.gesture) {
+        // el gesto no se "dice": se salta (aunque todavía no haya llegado entero)
+        const close = sp.full.indexOf(sp.gesture, c === "(" || c === "*" ? i + 1 : i);
+        if (close < 0) sp.shown = sp.full.length;
+        else (sp.shown = close + 1), (sp.gesture = null);
+      } else if (!sp.quiet && /\p{L}/u.test(c) && t > (this.nextSyl || 0)) {
+        this.voice?.syllable(this.mood);
+        this.nextSyl = t + 0.13;
+      }
     } else if (sp.active && sp.done && !sp.hideAt) {
       sp.hideAt = t + clamp(sp.full.length / 22, 3, 9);
     }
@@ -1147,6 +1159,10 @@ export class Scene {
       const [bx, by] = proj(BOWL.x, BOWL.y, 2);
       this.spawn("bubble", bx + (Math.random() - 0.5) * 6, by);
     }
+    if (doing === "sleep" && Math.random() < dt * 0.18) this.sfx("snore");
+    if (doing === "drink" && Math.random() < dt * 2.2) this.sfx("lap");
+    if (doing === "dive" && Math.random() < dt * 0.9) this.sfx("blub");
+    if (doing === "mourn" && Math.random() < dt * 0.45) this.sfx("sob");
     if (doing === "sleep" && Math.random() < dt * 0.6) this.spawn("z", (this.zAt || this.head).x - 2, (this.zAt || this.head).y);
     if (doing === "pipes" && Math.random() < dt * 1.2) {
       const [px, py] = proj(1.5, 76, 30 + Math.random() * 20);
@@ -1201,7 +1217,7 @@ export class Scene {
         this.activityUntil = Infinity; // al llegar, se queda un rato
         ch.spot = null;
         this.goTo("mourn");
-        this.quip(["¡no! ¡mi cucaracha!", "no… no…", "¿por qué…?"], true);
+        this.quip("cry", true);
       }
     }
     this.updateFlicker(doing);
@@ -1244,6 +1260,7 @@ export class Scene {
     if (!short && Math.random() < 0.35 + f * 0.4) steps.push({ from: at, to: at + 0.3 + Math.random() * 0.3, level: 0 }), (at += 0.7);
     this.flicker = { steps, end: at };
     // si está despierto, mira la bombilla con curiosidad
+    if (doing !== "sleep" && !this.toss && Math.random() < 0.25) this.sfx("curious");
     if (doing !== "sleep" && !this.toss && Math.random() < 0.6 - f * 0.4) this.emote = { name: "q", color: col("#ffd36b"), start: t + 0.3, until: t + 1.8 };
   }
 
@@ -1277,7 +1294,7 @@ export class Scene {
         this.hurtUntil = t + 4;
         if (this.moodUntil !== Infinity) (this.mood = "sad"), (this.moodUntil = t + 4);
         for (let i = 0; i < 4; i++) this.spawn("star", this.head.x + 3, this.head.y + 4);
-        this.quip(["¡ay! ¡me picó la abejita!", "¡auch! bzz…", "¡ay, ay! ¿por qué, abejita?"], true);
+        this.quip("hurt", true);
         [be.tx, be.ty, be.tz] = [clamp(ch.x + (Math.random() - 0.5) * 60, 8, 88), clamp(ch.y + (Math.random() - 0.5) * 60, 8, 88), 50];
       }
     } else if (t > be.nextTarget || (be.mode === "flee" && t > be.until)) {
@@ -1323,6 +1340,7 @@ export class Scene {
     r.dead = t;
     r.respawnAt = t + 150 + Math.random() * 90; // unos minutos después llega otra
     navigator.vibrate?.(25);
+    this.sfx("squash");
     this.lastSquash = t;
     this.pendingMourn = t + 0.8; // la ve y va a llorarla
     this.lastInteraction = t;
@@ -1337,7 +1355,7 @@ export class Scene {
       this.lastNewRoach = this.t;
       if (this.mode === "life" && !ACTIVITIES[this.activity]?.sleep && !ACTIVITIES[this.activity]?.hidden) {
         this.emote = { name: "heart", color: col("#ff6b8a"), start: this.t, until: this.t + 2 };
-        this.quip(["¡una cucaracha nueva!", "hola, amiguita…"]);
+        this.quip("happy");
       }
       return;
     }
@@ -1617,7 +1635,7 @@ export class Scene {
     ch.z = P.z - NECK;
     if (!ts.said && P.z > NECK + 6) {
       ts.said = true;
-      this.quip(["¡eh! ¡me agarro fuerte!", "¡wooo!", "¡no me sueltes!"], true);
+      this.quip("wee", true);
     }
   }
 
@@ -1649,7 +1667,7 @@ export class Scene {
     this.flinchUntil = 0;
     this.pettingUntil = 0;
     navigator.vibrate?.(12);
-    this.quip(["¡eh!", "¿a dónde vamos?", "¡uy, qué alto!"]);
+    this.quip("surprise");
     this.lastInteraction = this.t;
   }
 
@@ -1689,7 +1707,7 @@ export class Scene {
     this.activity = "micro";
     this.activityUntil = Infinity;
     Object.assign(ch, { x: SPOTS.micro.x, y: SPOTS.micro.y, z: 0, spot: "micro", path: [], arrived: true, seat: null, moving: false });
-    this.quip(["¿este es el ascensor?", "¿ya subimos?", "está oscurito aquí…"], true);
+    this.quip("curious", true);
     this.lastInteraction = this.t;
   }
 
@@ -1701,7 +1719,7 @@ export class Scene {
     Object.assign(ch, { x: SPOTS.micro.x + 3, y: SPOTS.micro.y, spot: null, arrived: true, view: "front" });
     this.puff();
     this.goTo(ACTIVITIES[this.activity].spot);
-    this.quip(["¡ya llegué! …¿arriba es igual que abajo?", "¡hola de nuevo!", "el ascensor no se movió…"], true);
+    this.quip("happy", true);
     this.lastInteraction = this.t;
   }
 
@@ -1713,14 +1731,14 @@ export class Scene {
     this.activity = "vr";
     this.activityUntil = this.activityDuration("vr");
     Object.assign(ch, { x: SPOTS.vr.x, y: SPOTS.vr.y, z: 0, spot: "vr", path: [], arrived: true, seat: SPOTS.vr, sitT: 1, moving: false, view: "front", mirror: false });
-    this.quip(["¡oh! ¡flores!", "¡pajaritos!… ¡y el sol!", "¡cuánto pasto!"], true);
+    this.quip("wee", true);
     this.lastInteraction = this.t;
   }
 
   freeVR() {
     this.activityUntil = 0; // vuelve a su rutina
     this.puff();
-    this.quip(["¡qué bonito era!", "¿se acabó el campo?"], true);
+    this.quip("sigh", true);
     this.lastInteraction = this.t;
   }
 
@@ -1767,7 +1785,7 @@ export class Scene {
     // da vueltas según el impulso (con un poco de azar para que cada caída sea distinta)
     ts.spin = clamp(-vsx * 0.035 + ts.av * 0.6 + (Math.random() - 0.5) * 6, -16, 16);
     this.lastToss = this.t;
-    if (speed > 150) this.quip(["¡waaa!", "¡wiii!", "¡aaah!"], true);
+    if (speed > 150) this.quip("wee", true);
   }
 
   updateToss(dt) {
@@ -1793,7 +1811,7 @@ export class Scene {
       const taut = this.keepOnChain(ts);
       if (taut && !ts.said) {
         ts.said = true;
-        this.quip(["la cadena no llega más…", "¡ay, la cadena!"], true);
+        this.quip("grunt", true);
       }
       // se balancea como péndulo cuando mueves el dedo
       const vf = (ts.fx - ts.lastFx) / Math.max(dt, 0.001);
@@ -1871,7 +1889,7 @@ export class Scene {
     this.lastFall = kind;
     this.puff();
     navigator.vibrate?.(30);
-    this.quip(FALLS[kind].lines, true);
+    this.quip(FALLS[kind].sound, true);
   }
 
   keepInRoom(ts) {
@@ -1922,7 +1940,7 @@ export class Scene {
         if (out > 60) {
           this.chainYankAt = this.t;
           navigator.vibrate?.(20);
-          if (!ts.said) (ts.said = true), this.quip(["¡uf! la cadena…", "¡ay! me tironeó"], true);
+          if (!ts.said) (ts.said = true), this.quip("hurt", true);
         }
       }
     }
@@ -1935,11 +1953,17 @@ export class Scene {
   }
 
   // Frasecita corta si no está diciendo otra cosa (force: aunque ya haya dicho algo así hace poco).
-  quip(lines, force = false) {
-    // no interrumpe una respuesta del chat que todavía se está escribiendo
+  // No sabe hablar: reacciona con un ruidito (y abre la boquita un momento).
+  quip(kind, force = false) {
+    // no interrumpe una respuesta del chat que todavía está "diciendo"
     const busy = this.thinking || !this.speech.done;
-    if (busy || (!force && this.speech.active)) return;
-    this.speak(lines[Math.floor(Math.random() * lines.length)]);
+    if (busy || (!force && this.speech.active && this.speech.shown < this.speech.full.length)) return;
+    this.sfx(kind);
+    this.speech = { full: "mmm", shown: 0, active: true, done: true, hideAt: 0, quiet: true };
+  }
+
+  sfx(kind) {
+    this.voice?.play(kind);
   }
 
   // Un toque rápido: se encoge, le salen estrellitas y le duele un rato.
@@ -1983,9 +2007,9 @@ export class Scene {
       this.thinking = false;
       this.activity = "corner";
       this.goTo("corner");
-      if (!busy) this.speak("…me voy a mi rincón.");
+      this.quip("sad", true);
     } else if (!busy) {
-      this.speak(OUCH[Math.floor(Math.random() * OUCH.length)]);
+      this.quip("hurt", true);
     }
     this.lastInteraction = t;
   }
@@ -2004,6 +2028,7 @@ export class Scene {
       this.mood = "happy";
       this.moodUntil = t + 3;
     }
+    if (t > (this.nextPurr || 0)) (this.nextPurr = t + 0.9), this.sfx("purr");
     if (t > this.nextPetHeart) {
       this.spawn("heart", this.head.x + (Math.random() - 0.5) * 12, this.head.y - 2);
       this.nextPetHeart = t + 0.3;
@@ -2091,7 +2116,7 @@ export class Scene {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.low, 0, 0, this.canvas.width, this.canvas.height);
-    this.drawSpeech(ctx);
+    // (no sabe hablar: no hay globos de diálogo)
   }
 
   drawWalls(b) {
@@ -2819,13 +2844,14 @@ export class Scene {
     const [bx, by] = this.bulbScreen();
     this.lamp.av += (x < bx ? 1 : -1) * (2.5 + Math.random());
     for (let i = 0; i < 7; i++) this.spawn("spark2", bx, by);
+    this.sfx("zap");
     navigator.vibrate?.(8);
     if (this.offDuty) {
       const wasOff = t >= this.lampOnUntil;
       this.lampOnUntil = t + 60;
       if (wasOff) {
         this.emote = { name: "bang", color: col("#ffd36b"), start: t, until: t + 1.2 };
-        this.quip(["¡luz!", "oh… volvió la luz", "¡la prendiste!"], true);
+        this.quip("surprise", true);
       }
     }
     this.startFlicker(null, true);
@@ -2872,6 +2898,17 @@ export class Scene {
   }
 
   drawEmote(b) {
+    // cuando hace ruiditos, salen unas rayitas de sonido junto a su boca
+    const sp = this.speech;
+    if (sp.active && sp.shown < sp.full.length && this.head.x > -100) {
+      const c = sp.full[Math.floor(sp.shown)] || "";
+      if (/\p{L}/u.test(c) && Math.sin(this.t * 15) > -0.2) {
+        const x = Math.round(this.head.x + 11);
+        const y = Math.round(this.head.y + 9);
+        const w = col("#f4f1e8");
+        for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [2, -3], [3, -2], [4, -1], [4, 0], [4, 1], [3, 2], [2, 3]]) b.set(x + dx, y + dy, w);
+      }
+    }
     if (this.toss?.phase === "down" && this.starAt) {
       for (let i = 0; i < 3; i++) {
         const a = this.t * 6 + i * 2.1;
@@ -2915,60 +2952,6 @@ export class Scene {
     }
   }
 
-  // El globo de diálogo se dibuja en alta resolución para que el texto se lea bien.
-  drawSpeech(ctx) {
-    const sp = this.speech;
-    if (!sp.active) return;
-    const text = sp.full.slice(0, Math.floor(sp.shown)).replace(/\s+/g, " ").trim();
-    if (!text) return;
-    const u = this.canvas.width / LW;
-    const dpr = this.dpr;
-    const fs = Math.round(clamp(6 * this.cssScale, 13, 17) * dpr);
-    ctx.font = `${fs}px 'Pixelify Sans', 'Nunito', monospace`;
-    const maxW = Math.min(250 * dpr, this.canvas.width - 40 * dpr);
-    const lines = [];
-    let line = "";
-    for (const w of text.split(" ")) {
-      const test = line ? `${line} ${w}` : w;
-      if (ctx.measureText(test).width > maxW && line) {
-        lines.push(line);
-        line = w;
-      } else line = test;
-    }
-    if (line) lines.push(line);
-    const shown = lines.slice(-3);
-    if (lines.length > 3) shown[0] = `… ${shown[0]}`;
-    const lh = Math.round(fs * 1.25);
-    const pad = Math.round(fs * 0.7);
-    const bw = Math.ceil(Math.max(...shown.map((l) => ctx.measureText(l).width)) + pad * 2);
-    const bh = Math.round(shown.length * lh + pad * 1.4);
-    const px = Math.max(1, Math.round(u));
-    const ax = this.head.x * u;
-    const ay = (this.head.y - 3) * u;
-    const bx = Math.round(clamp(ax - bw / 2, 6 * dpr, this.canvas.width - bw - 6 * dpr));
-    const by = Math.round(Math.max(4 * dpr, ay - bh - px * 4));
-    const ink = "#24181c";
-    const paper = "#fffaf1";
-    ctx.fillStyle = ink;
-    ctx.fillRect(bx + px, by, bw - 2 * px, bh);
-    ctx.fillRect(bx, by + px, bw, bh - 2 * px);
-    ctx.fillStyle = paper;
-    ctx.fillRect(bx + 2 * px, by + px, bw - 4 * px, bh - 2 * px);
-    ctx.fillRect(bx + px, by + 2 * px, bw - 2 * px, bh - 4 * px);
-    const tx = Math.round(clamp(ax, bx + 4 * px, bx + bw - 6 * px));
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = ink;
-      ctx.fillRect(tx - px + i * px, by + bh - px + i * px, (4 - i) * px, px);
-      if (i < 2) {
-        ctx.fillStyle = paper;
-        ctx.fillRect(tx + i * px, by + bh - px + i * px, (2 - i) * px, px);
-      }
-    }
-    ctx.fillStyle = ink;
-    ctx.textBaseline = "top";
-    ctx.textAlign = "left";
-    shown.forEach((l, i) => ctx.fillText(l, bx + pad, by + pad * 0.75 + i * lh));
-  }
 }
 
 function glyphRows(b, rows, x, y, c) {

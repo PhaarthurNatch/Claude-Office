@@ -1,4 +1,5 @@
 import { Scene, makeDrawing } from "./scene.js";
+import { Voice } from "./voice.js";
 
 // Si la última vez estaba sin energía, la luz empieza apagada (sin un segundo de luz al abrir).
 const startOff = (() => {
@@ -11,6 +12,31 @@ const startOff = (() => {
 })();
 const scene = new Scene(document.getElementById("scene"), { offDuty: startOff });
 window.scene = scene; // útil para depurar desde la consola
+
+// ---------- Sus ruiditos (no sabe hablar) ----------
+const MUTE_KEY = "claude-office:muted";
+const voice = new Voice();
+scene.voice = voice;
+try {
+  voice.muted = localStorage.getItem(MUTE_KEY) === "1";
+} catch {}
+// el navegador deja sonar recién después del primer toque
+for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => voice.unlock(), { passive: true });
+const soundBtn = document.getElementById("sound");
+const showSound = () => {
+  soundBtn.textContent = voice.muted ? "🔇" : "🔊";
+  soundBtn.setAttribute("aria-label", voice.muted ? "Activar sus ruiditos" : "Silenciar sus ruiditos");
+  soundBtn.title = soundBtn.getAttribute("aria-label");
+};
+soundBtn.addEventListener("click", () => {
+  voice.muted = !voice.muted;
+  try {
+    localStorage.setItem(MUTE_KEY, voice.muted ? "1" : "0");
+  } catch {}
+  showSound();
+  if (!voice.muted) voice.play("happy");
+});
+showSound();
 const log = document.getElementById("log");
 const form = document.getElementById("form");
 const input = document.getElementById("input");
@@ -657,7 +683,7 @@ async function codeRun(text, recover = null, images = []) {
 function restReply(text) {
   addMsg("user", text);
   const until = limitedUntil ? new Date(limitedUntil * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : null;
-  const reply = `Se apagó la luz… ${until ? `Dicen que vuelve a las ${until}. ` : ""}Me quedo en mi rincón esperando. Después hablamos, ¿sí?`;
+  const reply = `Uuu… (se apagó la luz; se queda en su rincón abrazando sus rodillas${until ? ` hasta las ${until}` : ""})`;
   addMsg("assistant", reply);
   scene.setMood("sad");
   scene.say(reply);
@@ -931,10 +957,10 @@ const DRAW_ASK = /dib[uú]j|p[ií]ntame|crayon/i;
 const KIND_WORDS = /gracias|te quiero|lind[oa]|bonit[oa]|amig[oa]|abrazo|cariño|precios[oa]|tiern[oa]|feliz|genial|♥|❤/i;
 const KIND_KEY = "claude-office:kind";
 const CAPTIONS = {
-  nosotros: "Te hice un dibujo… somos tú y yo, de la mano, abajo del sol. Nunca vi el sol, pero me lo imagino así.",
-  familia: "Esta es mi familia imaginaria. El de orejas grandes soy yo. Viven en una casa con ventana.",
-  cucaracha: "Es un retrato de mi cucaracha. Le puse corazones porque es mi amiga.",
-  afuera: "Así me imagino afuera: un árbol, nubes y pajaritos. ¿Es así de verdad?",
+  nosotros: "¡Mmh! (te pasa un dibujo: tú y él de la mano, abajo del sol)",
+  familia: "Jiji… (te muestra su familia imaginaria; el de orejas grandes es él)",
+  cucaracha: "¡Iih! (te enseña un retrato de su cucaracha, con corazones)",
+  afuera: "¿Hm? (te muestra cómo se imagina afuera: un árbol, nubes y pajaritos)",
 };
 
 function drawingFor(text) {

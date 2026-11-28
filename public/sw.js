@@ -1,12 +1,13 @@
 // Service worker: permite instalar la app y abrirla aunque la conexión esté floja.
 // Siempre intenta la red primero (para recibir actualizaciones) y usa la copia guardada si falla.
-const CACHE = "claude-office-v21";
+const CACHE = "claude-office-v22";
 const SHELL = [
   "/",
   "/index.html",
   "/style.css",
   "/app.js",
   "/scene.js",
+  "/voice.js",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
