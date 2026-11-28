@@ -589,12 +589,12 @@ const SPOTS = {
   drawing: { x: 33, y: 66, z: 0, pose: "prone" },
   pipe: { x: 9, y: 79, z: 0, pose: "stand", view: "back", mirror: true }, // oreja en el tubo
   treasure: { x: 17, y: 17, z: 0, pose: "crouch", view: "back" },
-  light: { x: 48, y: 51, z: 0, pose: "stand", view: "front" },
+  light: { x: 45, y: 58, z: 0, pose: "stand", view: "front" },
   corner: { x: 86, y: 14, z: 0, pose: "hug", view: "front" }, // junto al radiador
   center: { x: 56, y: 66, z: 0, pose: "stand", view: "front" },
 };
 const HUB = { x: 50, y: 48 };
-const BULB = { x: 48, y: 48, z: 54 };
+const BULB = { x: 44, y: 55, z: 50 }; // un poco a la izquierda y más abajo, fuera de la línea de la esquina
 const CHAIN_ANCHOR = { x: 70, y: 5, z: 4 };
 const CHAIN_FLOOR = { x: 70, y: 8 }; // donde la cadena toca el piso junto al radiador
 const CHAIN_LEN = 98; // más allá de esto la cadena se tensa y no lo deja avanzar
