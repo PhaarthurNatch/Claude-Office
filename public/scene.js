@@ -983,7 +983,7 @@ export class Scene {
       const [px, py] = proj(1.5, 76, 30 + Math.random() * 20);
       this.spawn("sound", px + 2, py);
     }
-    if ((doing === "draw" || this.mode === "work") && ch.arrived && Math.random() < dt * 0.8) this.spawn("spark", this.head.x - 8, this.head.y + 14);
+    if ((doing === "draw" || this.mode === "work") && ch.arrived && Math.random() < dt * 0.8) this.spawn("spark", this.head.x + 11, this.head.y + 16); // en la punta del crayón
     // Polvo flotando en la luz de la bombilla (no si está apagada)
     if (!this.offDuty && t > this.nextDust) {
       const a = Math.random() * Math.PI * 2;
@@ -1180,7 +1180,8 @@ export class Scene {
     Object.assign(ch, { seat: null, sitT: 0, path: [], arrived: true, moving: false, view: "front", mirror: false });
     this.toss = {
       phase: "chain",
-      gi: i, // eslabón que queda en tu dedo (cambia al recoger cadena)
+      gi0: i, // eslabón que tomaste
+      gi: i, // hasta dónde has recogido: todo lo de entremedio queda en tu mano
       S: q.x + q.y,
       lenA: i * seg, // cadena entre el radiador y donde la tomaste
       lenB0: (CHAIN_LINKS - i) * seg, // cadena entre donde la tomaste y su tobillo
@@ -1215,9 +1216,19 @@ export class Scene {
     let x = clamp((S + u) / 2, 1, 95);
     let y = clamp((S - u) / 2, 1, 95);
     z = Math.min(z, 70);
-    // no la puedes alejar del radiador más de lo que mide ese pedazo de cadena
+    // Si alejas la mano del radiador más de lo que mide ese pedazo, la cadena se desliza
+    // entre tus dedos (tomas un eslabón más cerca de su tobillo) y tu mano la sigue llevando.
+    // Solo cuando ya no queda cadena hacia él, no puedes alejarla más.
     const A = CHAIN_ANCHOR;
+    const seg = (CHAIN_LEN + 4) / CHAIN_LINKS;
     const d = Math.hypot(x - A.x, y - A.y, z - A.z);
+    const need = Math.min(CHAIN_LINKS - 3, Math.ceil(d / seg));
+    if (need > ts.gi0) {
+      ts.gi0 = need;
+      ts.gi = Math.max(ts.gi, need);
+      ts.lenA = need * seg;
+      ts.lenB0 = (CHAIN_LINKS - need) * seg;
+    }
     if (d > ts.lenA) {
       const k = ts.lenA / d;
       x = A.x + (x - A.x) * k;
@@ -1250,7 +1261,7 @@ export class Scene {
     const v = ts.v;
     // al levantar la mano vas recogiendo cadena: él queda colgando más o menos a esta distancia
     const seg = (CHAIN_LEN + 4) / CHAIN_LINKS;
-    const want = clamp(G.z - 30, 12, ts.lenB0);
+    const want = Math.min(ts.lenB0, Math.max(12, G.z - 30));
     const links = Math.max(3, Math.round(want / seg));
     ts.gi = CHAIN_LINKS - links;
     ts.lenB = links * seg;
@@ -1777,7 +1788,7 @@ export class Scene {
     for (const [x, y, c, along] of this.crayons) box(b, x, y, 0, along ? 1 : 3, along ? 3 : 1, 1, M(c));
     // la hoja donde dibuja (si está dibujando)
     if (this.ch.spot === "drawing" && this.ch.arrived) {
-      fillTop(b, 22, 60, 30, 67, 0.2, (x, y, z, px, py) => (hash(px * 3, py) > 0.85 ? col(["#e0483b", "#3b82e0", "#47b35b"][px % 3]) : col("#eeeadf")));
+      fillTop(b, 36, 58, 45, 66, 0.2, (x, y, z, px, py) => (hash(px * 3, py) > 0.85 ? col(["#e0483b", "#3b82e0", "#47b35b"][px % 3]) : col("#eeeadf")));
     }
   }
 
@@ -1835,7 +1846,7 @@ export class Scene {
     for (let it = 0; it < 20; it++) {
       Object.assign(pts[0], { x: A.x, y: A.y, z: A.z });
       Object.assign(pts[N], { x: E.x, y: E.y, z: E.z });
-      if (hang) Object.assign(pts[hang.gi], hang.grip);
+      if (hang) for (let i = hang.gi0; i <= hang.gi; i++) Object.assign(pts[i], hang.grip);
       // cada eslabón mantiene su largo
       for (let i = 0; i < N; i++) {
         const a = pts[i];
@@ -1844,8 +1855,9 @@ export class Scene {
         const dy = b.y - a.y;
         const dz = b.z - a.z;
         const d = Math.hypot(dx, dy, dz) || 1e-6;
-        const wa = i === 0 || (hang && i === hang.gi) ? 0 : 1;
-        const wb = i + 1 === N || (hang && i + 1 === hang.gi) ? 0 : 1;
+        const held = (j) => hang && j >= hang.gi0 && j <= hang.gi;
+        const wa = i === 0 || held(i) ? 0 : 1;
+        const wb = i + 1 === N || held(i + 1) ? 0 : 1;
         if (!wa && !wb) continue;
         const k = (d - seg) / d / (wa + wb);
         a.x += dx * k * wa;
@@ -1858,7 +1870,7 @@ export class Scene {
       // choca con el piso, las paredes y el balde
       for (let i = 1; i < N; i++) {
         const p = pts[i];
-        if (hang && i === hang.gi) continue;
+        if (hang && i >= hang.gi0 && i <= hang.gi) continue;
         if (p.z < 0) p.z = 0;
         p.x = clamp(p.x, 0.6, 95.5);
         p.y = clamp(p.y, 0.6, 95.5);
@@ -1873,7 +1885,7 @@ export class Scene {
     // Cuando un tramo ya no da más, queda estirado en línea recta entre sus puntas.
     this.chainTaut = 0;
     if (hang) {
-      this.straighten(0, hang.gi, seg);
+      this.straighten(0, hang.gi0, seg);
       this.straighten(hang.gi, N, seg);
     } else this.straighten(0, N, seg);
   }
