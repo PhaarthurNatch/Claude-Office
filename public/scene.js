@@ -584,7 +584,7 @@ const IDEA_NAMES = Object.keys(IDEAS);
 
 // Lugares (x, y en el piso; z = altura si está sentado)
 const SPOTS = {
-  bucket: { x: 41, y: 16, z: 7, pose: "sit", view: "back" }, // sobre el balde, mirando su ventana de tiza
+  bucket: { x: 41, y: 16, z: 11, pose: "sit", view: "back" }, // sobre el balde, mirando su ventana de tiza
   roach: { x: 52, y: 60, z: 0, pose: "crouch", view: "front" },
   drawing: { x: 33, y: 66, z: 0, pose: "prone" },
   pipe: { x: 9, y: 79, z: 0, pose: "stand", view: "back", mirror: true }, // oreja en el tubo
@@ -1684,19 +1684,30 @@ export class Scene {
     // Balde volteado frente a su ventana de tiza
     add(SPOTS.bucket.x + SPOTS.bucket.y - 2, (b) => {
       const [cx, cy] = proj(SPOTS.bucket.x, SPOTS.bucket.y, 0);
-      for (let k = 0; k <= 7; k++) {
-        const r = 6.2 - k * 0.22;
-        ellipse(b, cx, cy - k, r + 0.8, r * 0.5 + 0.6, col("#1c1c1c"));
-      }
-      for (let k = 0; k <= 7; k++) {
-        const r = 6.2 - k * 0.22;
+      const H = SPOTS.bucket.z; // alto del balde: el duende se sienta arriba
+      const rad = (k) => 6 - (k / H) * 1.7 + (k === 0 ? 0.5 : 0); // más angosto arriba (está dado vuelta)
+      for (let k = 0; k <= H; k++) ellipse(b, cx, cy - k, rad(k) + 0.8, rad(k) * 0.5 + 0.6, col("#1c1c1c"));
+      // metal galvanizado: brillo vertical a la izquierda, sombra a la derecha, borde grueso abajo y dos anillos
+      for (let k = 0; k <= H; k++) {
+        const r = rad(k);
         for (let x = -Math.ceil(r); x <= Math.ceil(r); x++) {
-          const tone = x > r * 0.35 ? "#6d737a" : x < -r * 0.5 ? "#9da3aa" : "#868c93";
-          b.set(cx + x, cy - k, col(tone));
+          let c = x < -r * 0.5 && x > -r * 0.85 ? "#dde2e6" : x < -r * 0.2 ? "#b1b7bd" : x > r * 0.45 ? "#646b72" : "#8d949b";
+          if (k === 0) c = x < -r * 0.3 ? "#7d848b" : "#4f565d"; // borde de abajo
+          else if (k === 1) c = "#3f454b";
+          else if (k === 4 || k === H - 3) c = x < -r * 0.3 ? "#80878e" : "#565d64"; // anillos
+          b.set(cx + x, cy - k, col(c));
         }
       }
-      ellipse(b, cx, cy - 7, 4.8, 2.3, col("#a7adb3"));
-      ellipse(b, cx, cy - 7, 3.6, 1.6, col("#959ba1"));
+      // fondo del balde (arriba, porque está dado vuelta)
+      ellipse(b, cx, cy - H, rad(H) + 0.4, rad(H) * 0.5 + 0.3, col("#5a6168"));
+      ellipse(b, cx, cy - H, rad(H) - 0.5, rad(H) * 0.5 - 0.2, col("#b9bfc5"));
+      ellipse(b, cx + 0.6, cy - H + 0.2, 2, 0.8, col("#9aa1a8"));
+      // asa de alambre caída sobre el piso, por delante
+      for (const side of [-1, 1]) b.set(cx + side * 6, cy - 6, col("#3f454b")), b.set(cx + side * 6, cy - 7, col("#3f454b"));
+      for (let i = 0; i <= 26; i++) {
+        const a = (i / 26) * Math.PI;
+        b.set(cx + Math.cos(a) * 6.6, cy - 6 + Math.sin(a) * 8, col(i < 9 ? "#c3c9cf" : "#7a8188"));
+      }
     });
     return items;
   }
