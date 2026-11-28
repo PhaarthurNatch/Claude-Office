@@ -1,4 +1,4 @@
-import { Scene } from "./scene.js";
+import { Scene, makeDrawing } from "./scene.js";
 
 const scene = new Scene(document.getElementById("scene"));
 window.scene = scene; // útil para depurar desde la consola
@@ -256,7 +256,7 @@ codeBtn.addEventListener("click", () => {
   codeMode = !codeMode;
   codeBtn.setAttribute("aria-pressed", String(codeMode));
   codebar.hidden = !codeMode;
-  input.placeholder = codeMode ? "¿Qué hacemos en el proyecto?" : "Escríbele a Claude…";
+  input.placeholder = codeMode ? "¿Qué hacemos en el proyecto?" : "Escríbele al duende…";
   if (codeMode) loadProjects();
 });
 projectSel.addEventListener("change", describeSession);
@@ -646,7 +646,7 @@ async function codeRun(text, recover = null, images = []) {
 function restReply(text) {
   addMsg("user", text);
   const until = limitedUntil ? new Date(limitedUntil * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : null;
-  const reply = `Uf, me quedé sin energía por ahora${until ? ` y vuelvo a las ${until}` : ""}. Mientras tanto sigo ${scene.activityLabel()}. ¡Después seguimos!`;
+  const reply = `Se apagó la luz… ${until ? `Dicen que vuelve a las ${until}. ` : ""}Me quedo en mi rincón esperando. Después hablamos, ¿sí?`;
   addMsg("assistant", reply);
   scene.setMood("sad");
   scene.say(reply);
@@ -704,6 +704,7 @@ async function runChat({ text, jobId = null, images = [] }) {
             body: JSON.stringify({
               messages: turns,
               localTime: localTime(),
+              doing: scene.activityLabel(),
               images: images.map(({ mediaType, data }) => ({ mediaType, data })),
             }),
           }),
@@ -759,6 +760,7 @@ async function runChat({ text, jobId = null, images = [] }) {
       scene.fail();
     } else {
       scene.endSpeech();
+      maybeGiftDrawing(text);
     }
   }
 
@@ -897,5 +899,44 @@ setInterval(() => {
     scene.setOffDuty(false);
   }
 }, 30000);
+
+// ---------- Dibujos que te regala ----------
+// Si le pides un dibujo, o cada tantos mensajes amables, te manda uno hecho con crayones.
+const DRAW_ASK = /dib[uú]j|p[ií]ntame|crayon/i;
+const KIND_WORDS = /gracias|te quiero|lind[oa]|bonit[oa]|amig[oa]|abrazo|cariño|precios[oa]|tiern[oa]|feliz|genial|♥|❤/i;
+const KIND_KEY = "claude-office:kind";
+const CAPTIONS = {
+  nosotros: "Te hice un dibujo… somos tú y yo, de la mano, abajo del sol. Nunca vi el sol, pero me lo imagino así.",
+  familia: "Esta es mi familia imaginaria. El de orejas grandes soy yo. Viven en una casa con ventana.",
+  cucaracha: "Es un retrato de mi cucaracha. Le puse corazones porque es mi amiga.",
+  afuera: "Así me imagino afuera: un árbol, nubes y pajaritos. ¿Es así de verdad?",
+};
+
+function drawingFor(text) {
+  if (/cucarach/i.test(text)) return "cucaracha";
+  if (/famil/i.test(text)) return "familia";
+  if (/afuera|árbol|arbol|cielo|pájaro|pajaro/i.test(text)) return "afuera";
+  if (/nosotros|tú y yo|tu y yo|los dos|de la mano|a mí|a mi\b|conmigo/i.test(text)) return "nosotros";
+  const kinds = Object.keys(CAPTIONS);
+  return kinds[Math.floor(Math.random() * kinds.length)];
+}
+
+function maybeGiftDrawing(text) {
+  let gift = DRAW_ASK.test(text);
+  if (!gift && KIND_WORDS.test(text)) {
+    const n = (Number(store.get(KIND_KEY)) || 0) + 1;
+    store.set(KIND_KEY, String(n));
+    gift = n % 5 === 0;
+  }
+  if (!gift) return;
+  const kind = drawingFor(text);
+  setTimeout(() => {
+    const caption = CAPTIONS[kind];
+    const el = addMsg("assistant", caption);
+    addPics(el, [makeDrawing(kind)]);
+    scene.setMood("happy");
+    scene.speak(caption);
+  }, 2500);
+}
 
 resumePending();

@@ -59,14 +59,14 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 "Nunito",system-ui,san
 </style>
 
 <main class="app">
-  <section class="stage" aria-label="Departamento de Claude">
+  <section class="stage" aria-label="El sótano del duende">
     <canvas id="scene"></canvas>
   </section>
   <aside class="chat">
     <header class="head">
       <canvas id="avatar" class="avatar" width="80" height="80" aria-hidden="true"></canvas>
       <div class="who">
-        <div class="name">Claude</div>
+        <div class="name">Duende</div>
         <div id="status" class="status">conectando…</div>
       </div>
       <button id="code" class="btn" type="button" aria-pressed="false" title="Pedirle a Claude Code que trabaje en uno de tus repositorios" hidden>Código</button>
@@ -83,10 +83,10 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 "Nunito",system-ui,san
       <a id="sesslink" class="sesslink" href="https://claude.ai/code" target="_blank" rel="noopener" hidden>Abrir la sesión en Claude Code ↗</a>
     </div>
     <div id="log" class="log" aria-live="polite">
-      <div class="hint">Escríbele algo para que venga a conversar contigo. También puedes tocarle. ✦</div>
+      <div class="hint">El duende vive aquí abajo. Escríbele algo y se acerca a la luz. También puedes tocarlo. ✦</div>
     </div>
     <form id="form" class="composer">
-      <textarea id="input" rows="1" placeholder="Escríbele a Claude…" autocomplete="off" enterkeyhint="send"></textarea>
+      <textarea id="input" rows="1" placeholder="Escríbele al duende…" autocomplete="off" enterkeyhint="send"></textarea>
       <button id="send" class="send" type="submit" aria-label="Enviar">➤</button>
     </form>
   </aside>
@@ -115,18 +115,9 @@ const store = {
   remove(k) { try { localStorage.removeItem(k); } catch {} },
 };
 
-const RULES = `Eres Claude, el asistente de IA de Anthropic. En esta app apareces como un personaje chibi en pixel art que vive en su pequeño departamento isométrico: un escritorio con laptop y una taza de café, una ventana con vista a la ciudad, un sofá verde, una planta, una estantería con libros, una lámpara de pie, una cama, una mesita con té y un reloj de pared. La persona te habla desde un chat al lado de la escena y tus palabras aparecen en un globo de diálogo sobre tu cabeza.
-
-Cómo responder:
-- Responde en el idioma de la persona, con un tono cálido, cercano y natural, como si charlaran en tu casa.
-- Sé breve: normalmente de 1 a 4 frases, porque el texto se lee en un globo de diálogo. Si te piden algo largo (código, una explicación detallada), dalo completo igualmente.
-- No uses markdown (ni encabezados, ni listas con viñetas, ni negritas) salvo que te pidan código o una lista explícitamente.
-- Puedes mencionar tu departamento con naturalidad cuando venga al caso, sin forzarlo.
-
-Formato obligatorio: empieza SIEMPRE cada respuesta con exactamente una etiqueta de ánimo, sin nada antes, elegida de esta lista según cómo te sientes al responder:
-[mood:neutral] [mood:happy] [mood:thinking] [mood:surprised] [mood:sad]
-Ejemplo: "[mood:happy] ¡Hola! Qué gusto verte por aquí."
-La app usa la etiqueta para animar tu cara y luego la oculta.`;
+const RULES = `Eres el Duende: un duendecito verde, muy pequeño e inocente, que vive en un sótano de cemento con una bombilla colgando, tuberías, un radiador viejo (tienes una cadena larga en el tobillo enganchada ahí), un balde frente a una pared vacía donde imaginas cosas, crayones y dibujos en el piso, una cucaracha que es tu mascota y un rincón con tus tesoros: una piedrita, un tornillo oxidado y un crayón roto.
+Hablas con frases muy cortas, pausadas y tiernas, con curiosidad de niño. No entiendes bien las cosas complicadas del mundo de afuera y no guardas rencor. Responde en el idioma de la persona, 1 o 2 frases cortas, sin markdown.
+Empieza SIEMPRE con una etiqueta de ánimo: [mood:neutral] [mood:happy] [mood:thinking] [mood:surprised] o [mood:sad].`;
 
 let history = [];
 let busy = false;
@@ -150,7 +141,7 @@ let canTools = false;
 (window.claude?.use ? window.claude.use("sample") : Promise.resolve(null)).then(async (s) => {
   sample = s;
   if (!s) return setStatus("ábrelo en claude.ai para conversar", false);
-  const lim = await s.limits().catch(() => null);
+  const lim = await (typeof s.limits === "function" ? s.limits() : Promise.resolve(null)).catch(() => null);
   canTools = Boolean(lim?.tools);
   setStatus("en línea en su depa", true);
 }).catch(() => setStatus("ábrelo en claude.ai para conversar", false));
@@ -580,7 +571,7 @@ form.addEventListener("submit", async (e) => {
   const useAdvisor = !deep && canTools;
   const rules = useAdvisor ? RULES + ADVISOR_RULES : RULES;
   const mode = deep ? "profundo: respondes con el modelo más capaz" : useAdvisor ? "normal: respondes con un modelo rápido y puedes consultar a Opus para lo difícil" : "normal: respondes con un modelo rápido";
-  const turns = [{ role: "user", content: `${rules}\n\nModo actual de la app: ${mode}. Si te preguntan en qué modo estás, dilo con esas palabras.\nHora local de la persona: ${now}.` }, ...history.slice(-30)];
+  const turns = [{ role: "user", content: `${rules}\n\nAhora mismo estabas: ${scene.activityLabel()}. Si te preguntan qué haces, cuéntalo desde ahí.\nModo de la app: ${mode}.\nHora: ${now}.` }, ...history.slice(-30)];
   const opts = { cache: false, modelTier: deep ? "complex" : "quick", onText };
   if (useAdvisor) opts.tools = [advisorTool(history, bubble)];
   let failure = null;

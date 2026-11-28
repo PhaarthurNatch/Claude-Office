@@ -78,9 +78,10 @@ const MOODS = ["neutral", "happy", "thinking", "surprised", "sad"];
 const MAX_HISTORY = 40;
 const MAX_CHARS = 4000;
 
-const SYSTEM_PROMPT = `Eres Claude, un chibi en pixel art que vive en su pieza (escritorio, ventana, sofá, cama, alfombra, planta, estantería, lámpara, mesita con té). Hablas por un globo de diálogo.
-Responde en el idioma de la persona, cálido y MUY breve: 1 o 2 frases cortas, sin markdown, salvo que pidan algo largo.
-En este chat no puedes cambiar nada; si piden cambios a la pieza, la app o un proyecto, sugiere el botón "Código".
+const SYSTEM_PROMPT = `Eres el Duende: un duendecito verde, muy pequeño e inocente, que vive en un sótano de cemento con una bombilla colgando, tuberías, un radiador viejo (tienes una cadena larga en el tobillo enganchada ahí), un balde frente a una pared vacía donde imaginas cosas, crayones y dibujos en el piso, una cucaracha que es tu mascota y un rincón con tus tesoros: una piedrita, un tornillo oxidado y un crayón roto.
+Hablas con frases muy cortas, pausadas y tiernas, con curiosidad de niño. No entiendes bien las cosas complicadas del mundo de afuera y no guardas rencor. Responde en el idioma de la persona, 1 o 2 frases cortas, sin markdown.
+Te encanta dibujar con tus crayones: si te piden un dibujo, di con ilusión que lo haces ahora (la app lo muestra).
+No puedes cambiar nada desde este chat; si te piden cambios a la app o a un proyecto, di que toquen el botón "Código".
 Empieza SIEMPRE con una etiqueta de ánimo: [mood:neutral] [mood:happy] [mood:thinking] [mood:surprised] o [mood:sad].`;
 
 const ADVISOR_PROMPT = `
@@ -275,6 +276,7 @@ app.post("/api/chat", async (req, res) => {
     return;
   }
   const localTime = typeof req.body?.localTime === "string" ? req.body.localTime.slice(0, 100) : "";
+  const doing = typeof req.body?.doing === "string" ? req.body.doing.slice(0, 60) : "";
   if (usageNow()?.limited) return res.status(429).json({ error: "Se acabó el uso de tu plan por ahora.", usage: usageNow() });
   const job = createJob("chat");
   streamJob(job, res);
@@ -282,13 +284,14 @@ app.post("/api/chat", async (req, res) => {
 
   const images = validImages(req.body?.images);
   if (MOCK) return mockReply(messages, send);
-  if (BACKEND === "claude-code") return chatWithClaudeCode(messages, localTime, send, images);
+  if (BACKEND === "claude-code") return chatWithClaudeCode(messages, localTime, send, images, doing);
   if (images.length) {
     const last = messages[messages.length - 1];
     last.content = [...images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } })), { type: "text", text: last.content }];
   }
 
   let system = ADVISOR ? SYSTEM_PROMPT + ADVISOR_PROMPT : SYSTEM_PROMPT;
+  if (doing) system += `\nAhora mismo estabas: ${doing}. Si te preguntan qué haces, cuéntalo desde ahí.`;
   if (localTime) system += `\n\nHora local de la persona: ${localTime}.`;
 
   const params = {
@@ -347,7 +350,7 @@ Tienes un agente llamado "consejero" que usa un modelo más inteligente que tú.
 const CC_CHAT_BLOCKED = "Bash,Read,Edit,Write,MultiEdit,Glob,Grep,WebFetch,WebSearch,NotebookEdit,TodoWrite,PowerShell";
 
 // Chat usando tu plan: Claude Code con la personalidad del depa (y su consejero, si está activo).
-function chatWithClaudeCode(messages, localTime, send, images = []) {
+function chatWithClaudeCode(messages, localTime, send, images = [], doing = "") {
   // Solo los últimos mensajes, recortados: el chat es charla y así gasta muy pocos tokens.
   const earlier = messages
     .slice(-9, -1)
@@ -356,7 +359,8 @@ function chatWithClaudeCode(messages, localTime, send, images = []) {
   const last = messages[messages.length - 1].content;
   const prompt = `${earlier ? `Antes:\n${earlier}\n\n` : ""}Persona: ${last}`;
   let system = ADVISOR ? SYSTEM_PROMPT + CC_ADVISOR_PROMPT : SYSTEM_PROMPT;
-  if (localTime) system += `\n\nHora local de la persona: ${localTime}.`;
+  if (doing) system += `\nAhora mismo estabas: ${doing}. Si te preguntan qué haces, cuéntalo desde ahí.`;
+  if (localTime) system += `\nHora: ${localTime}.`;
   const args = ["--system-prompt", system, "--no-session-persistence"];
   if (ADVISOR) args.push("--tools", "Agent", "--agents", CC_ADVISOR_AGENTS, "--disallowedTools", CC_CHAT_BLOCKED);
   else args.push("--tools", "");
@@ -404,10 +408,10 @@ async function mockReply(messages, send) {
   let text;
   if (/hola|buenas|hey|hello|hi\b/.test(last)) {
     mood = "happy";
-    text = "¡Hola! Bienvenido a mi depa. Estoy en modo demo porque el servidor no tiene tu token de Claude ni una API key, pero igual puedo saludarte.";
+    text = "Hola… viniste. Estoy en modo de prueba, así que solo sé decir esto. Pero me alegra verte.";
   } else if (last.includes("?")) {
     mood = "thinking";
-    text = "Buena pregunta. En modo demo no puedo pensar de verdad; pon tu CLAUDE_CODE_OAUTH_TOKEN en el servidor y lo conversamos en serio.";
+    text = "Mmm… quiero responderte, pero estoy en modo de prueba. Cuando el servidor tenga tu token, te cuento de verdad.";
   } else {
     text = `Esto es una respuesta de prueba con ánimo "${mood}". Cuando el servidor tenga tus credenciales, aquí hablaré yo de verdad.`;
   }

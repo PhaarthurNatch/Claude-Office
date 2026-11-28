@@ -1,4 +1,4 @@
-// Escena en pixel art isométrico: el depa de Claude y su personaje chibi.
+// Escena en pixel art isométrico: el sótano del duende.
 // Todo se dibuja pixel por pixel en un lienzo chico (232x216) y luego se agranda sin suavizado.
 
 const LW = 232;
@@ -207,237 +207,192 @@ function glyph(b, name, x, y, c, outline) {
   rows.forEach((r, j) => [...r].forEach((ch, i) => ch === "x" && b.set(x + i, y + j, c)));
 }
 
-// ---------- Personaje (sprite generado por código) ----------
+// ---------- El duende (sprite generado por código) ----------
+// Un duendecito propio: cabeza grande y ovalada, orejas largas un poco caídas, ojos negros grandes
+// y separados, cuerpo flaquito, un trapo gris de taparrabos, curitas y un grillete en el tobillo.
 
 const PAL = {
-  o: col("#24181c"),
-  h: col("#5a3a2e"),
-  H: col("#8a5c42"),
-  s: col("#ffe1c9"),
-  S: col("#efbd9c"),
-  e: col("#2a1c1c"),
-  w: col("#ffffff"),
-  b: col("#f59a9a"),
-  m: col("#8a3a3f"),
-  c: col("#d97757"),
-  C: col("#ad573c"),
-  l: col("#fff1e4"),
-  p: col("#4b4559"),
-  P: col("#393446"),
-  k: col("#2e2a33"),
-  d: col("#9fd3f0"),
+  o: col("#141b10"), // contorno
+  g: col("#789c54"), // piel
+  G: col("#5f7f42"), // piel en sombra
+  L: col("#93b86c"), // brillo
+  e: col("#0d0d0d"), // ojos
+  w: col("#f4f4f0"),
+  m: col("#3b2a22"), // boca
+  M: col("#8a3a3f"), // boca abierta
+  r: col("#8b8b82"), // trapo
+  R: col("#6c6c64"),
+  b: col("#e8c39e"), // curita
+  B: col("#c99b74"),
+  s: col("#9aa0a6"), // grillete
+  S: col("#5a6068"),
+  y: col("#ffd84a"), // crayón amarillo
 };
 
+// Pose: stand | walk | sit (en el balde) | crouch (agachado) | hug (abrazando las rodillas)
+// Brazos: none | wave | talk | chin | reach (mano arriba) | ear (oreja en el tubo) | pet (mano al suelo)
 export function buildSprite(o = {}) {
-  const W = 22;
-  const H = 33;
+  const W = 28;
+  const H = 34;
   const SX = 1;
-  const SY = 3;
+  const SY = 2;
   const g = new Uint32Array(W * H);
-  const { view = "front", pose = "stand", frame = 0, mood = "neutral", blink = false, mouth = 0, arm = "none", look = 0, t = 0, sip = false } = o;
-  // Poses con objetos: "book" (leer), "cup" (tomar té), "jacks" (ejercicio), "can" (regar, de espaldas)
-  const holding = arm === "book" || arm === "cup" || arm === "jacks" || arm === "can";
-  const armsUp = arm === "jacks" && Math.sin(t * 5) > 0;
+  const { view = "front", pose = "stand", frame = 0, mood = "neutral", blink = false, mouth = 0, arm = "none", look = 0, t = 0 } = o;
   const back = view === "back";
-  const sit = pose === "sit";
   const walk = pose === "walk";
+  const sit = pose === "sit";
+  const crouch = pose === "crouch";
+  const hug = pose === "hug";
+  const drop = crouch ? 4 : hug ? 6 : 0; // cuánto baja el cuerpo
   const bob = walk && frame % 2 === 1 ? -1 : 0;
   const P = (x, y, c) => {
     const X = x + SX;
     const Y = y + SY;
-    if (X >= 0 && Y >= 0 && X < W && Y < H) g[Y * W + X] = c;
+    if (c && X >= 0 && Y >= 0 && X < W && Y < H) g[Y * W + X] = c;
   };
-  const U = (x, y, c) => P(x, y + bob, c); // parte de arriba del cuerpo (sube y baja al caminar)
+  const U = (x, y, c) => P(x, y + bob + drop, c); // parte de arriba (baja si está agachado)
 
-  // Piernas
-  for (let x = 6; x <= 13; x++) for (let y = 22; y <= 23; y++) P(x, y, x === 13 ? PAL.P : PAL.p);
+  // Piernas, flaquitas
   if (sit) {
-    const kick = Math.sin(t * 3) > 0 ? 1 : 0;
-    for (let x = 6; x <= 8; x++) for (let y = 24; y <= 25; y++) P(x, y + kick, PAL.k);
-    for (let x = 11; x <= 13; x++) for (let y = 24; y <= 25; y++) P(x, y + 1 - kick, PAL.k);
+    for (let y = 22; y <= 24; y++) P(11, y, PAL.g), P(14, y, PAL.g);
+    P(10, 25, PAL.g), P(11, 25, PAL.g), P(14, 25, PAL.g), P(15, 25, PAL.g);
+  } else if (crouch) {
+    for (const [x, y] of [[10, 25], [9, 26], [16, 25], [17, 26], [10, 27], [11, 27], [15, 27], [16, 27], [10, 28], [11, 28], [15, 28], [16, 28]]) P(x, y, PAL.g);
+  } else if (hug) {
+    for (let x = 10; x <= 16; x++) P(x, 28, PAL.G);
+    P(10, 27, PAL.g), P(16, 27, PAL.g);
   } else {
     const lUp = walk && frame === 0 ? 1 : 0;
     const rUp = walk && frame === 2 ? 1 : 0;
-    for (let y = 24; y <= 25 - lUp; y++) P(7, y, PAL.p), P(8, y, PAL.p);
-    for (let y = 24; y <= 25 - rUp; y++) P(11, y, PAL.p), P(12, y, PAL.P);
-    for (let x = 6; x <= 8; x++) for (let y = 26 - lUp; y <= 27 - lUp; y++) P(x, y, PAL.k);
-    for (let x = 11; x <= 13; x++) for (let y = 26 - rUp; y <= 27 - rUp; y++) P(x, y, PAL.k);
+    for (let y = 24; y <= 27 - lUp; y++) P(11, y, PAL.g);
+    for (let y = 24; y <= 27 - rUp; y++) P(14, y, PAL.G);
+    P(10, 28 - lUp, PAL.g), P(11, 28 - lUp, PAL.g);
+    P(14, 28 - rUp, PAL.G), P(15, 28 - rUp, PAL.G);
+    // grillete en el tobillo izquierdo
+    P(10, 27 - lUp, PAL.s), P(11, 27 - lUp, PAL.s), P(12, 27 - lUp, PAL.S);
+  }
+  if (sit || crouch) P(10, sit ? 24 : 27, PAL.s), P(11, sit ? 24 : 27, PAL.S);
+
+  // Trapo gris de taparrabos
+  for (let x = 10; x <= 15; x++) {
+    U(x, 21, PAL.r);
+    U(x, 22, x === 15 ? PAL.R : PAL.r);
+    if (x % 2 === 0 || x === 15) U(x, 23, PAL.R);
   }
 
-  // Brazos a los lados
-  const swing = walk ? (frame === 0 ? 1 : frame === 2 ? -1 : 0) : 0;
-  const sideArm = (x, handDx = 0) => {
-    for (let y = 16; y <= 19; y++) U(x, y, PAL.c);
-    U(x + handDx, 20, PAL.s);
+  // Torso flaquito y brazos
+  for (let y = 15; y <= 20; y++) for (let x = 10; x <= 15; x++) U(x, y, x === 15 || y === 20 ? PAL.G : PAL.g);
+  U(12, 14, PAL.G), U(13, 14, PAL.G);
+  if (!back) U(12, 18, PAL.G); // ombligo
+  const leftArm = () => {
+    for (let y = 16; y <= 20; y++) U(9, y, PAL.g);
+    U(8, 21, PAL.g);
   };
-  if (back && arm === "type") {
-    const j = Math.sin(t * 18) > 0 ? 1 : 0;
-    for (let y = 16; y <= 18; y++) U(5, y + (y === 18 ? j : 0), PAL.c), U(14, y + (y === 18 ? 1 - j : 0), PAL.c);
-  } else if (arm === "jacks" && armsUp) {
-    // brazos arriba: se dibujan después del torso
-  } else if (arm === "book") {
-    // se dibujan después del torso, sosteniendo el libro
+  const rightArm = () => {
+    for (let y = 16; y <= 20; y++) U(16, y, PAL.G);
+    U(17, 21, PAL.G);
+    if (!back) U(16, 18, PAL.b); // curita en el brazo
+  };
+  if (hug) {
+    // rodillas arriba y brazos abrazándolas
+    for (const [x, y] of [[10, 18], [11, 17], [12, 17], [13, 17], [14, 17], [15, 18], [10, 19], [11, 18], [12, 18], [13, 18], [14, 18], [15, 19]]) U(x, y, PAL.g);
+    for (let x = 9; x <= 16; x++) U(x, 19, x === 9 || x === 16 ? PAL.G : PAL.g);
+    U(9, 18, PAL.g), U(16, 18, PAL.G);
   } else {
-    sideArm(5, swing);
-    if (arm === "none" || (back && arm !== "can")) sideArm(14, -swing);
+    if (arm !== "reach" || back) leftArm();
+    if (["none", "pet"].includes(arm) || back) rightArm();
+    if (arm === "pet" && !back) {
+      for (const [x, y] of [[16, 16], [17, 17], [18, 18], [19, 19]]) U(x, y, PAL.G);
+      U(20, 20, PAL.g);
+    }
   }
 
-  // Torso
-  for (let y = 16; y <= 21; y++) {
-    for (let x = 6; x <= 13; x++) U(x, y, x === 13 || y === 21 ? PAL.C : PAL.c);
-  }
-  for (let x = 6; x <= 13; x++) U(x, 15, x === 9 || x === 10 ? PAL.S : x === 13 ? PAL.C : PAL.c);
-  if (back) {
-    for (let x = 8; x <= 11; x++) U(x, 16, PAL.C);
-  } else {
-    U(8, 16, PAL.l);
-    U(11, 16, PAL.l);
-    U(9, 16, PAL.S);
-    U(10, 16, PAL.S);
-  }
-
-  // Cabeza
-  for (let py = 0; py <= 16; py++) {
-    for (let px = 0; px <= 19; px++) {
-      const hx = (px + 0.5 - 10) / 7.3;
-      const hy = (py + 0.5 - 8) / 6.8;
+  // Cabeza grande y ovalada
+  for (let py = 0; py <= 15; py++) {
+    for (let px = 0; px < 26; px++) {
+      const hx = (px + 0.5 - 13) / 8.2;
+      const hy = (py + 0.5 - 7.6) / 6.8;
       if (hx * hx + hy * hy > 1) continue;
-      let c = PAL.h;
-      if (!back) {
-        const fx = (px + 0.5 - 10) / 5.7;
-        const fy = (py + 0.5 - 9.8) / 4.9;
-        const face = fx * fx + fy * fy <= 1;
-        const bangs = py <= 6 || (py === 7 && px % 3 === 0);
-        if (face && !bangs) c = PAL.s;
-        else if (!face && py >= 11 && px >= 5 && px <= 14) continue; // nada de pelo bajo el mentón
-      }
+      let c = PAL.g;
+      if (py >= 11 || px >= 19) c = PAL.G;
+      if (py <= 2 && px <= 10) c = PAL.L;
       U(px, py, c);
     }
   }
-  for (let py = 8; py <= 13; py++) for (const px of [3, 4, 15, 16]) U(px, py, PAL.h);
-  if (back) {
-    for (let px = 5; px <= 14; px++) U(px, 14, PAL.h);
-    for (let px = 5; px <= 14; px += 2) U(px, 15, PAL.h);
+  // Orejas largas, un poco caídas
+  const ear = [[5, 5], [4, 5], [5, 6], [4, 6], [3, 6], [2, 6], [3, 7], [2, 7], [1, 7], [0, 8], [1, 8]];
+  for (const [x, y] of ear) {
+    U(x, y, PAL.g);
+    U(25 - x, y, PAL.G);
   }
-  for (const [x, y] of [[6, 3], [7, 3], [8, 3], [5, 4]]) U(x, y, PAL.H);
-  const sway = Math.sin(t * 2.5) > 0.3 ? 1 : 0;
-  U(10, 0, PAL.h);
-  U(11, -1, PAL.h);
-  U(12 + sway, -2, PAL.h);
-  U(13 + sway, -2, PAL.h);
-
-  // Objetos y brazos que van delante del cuerpo
-  if (arm === "jacks" && armsUp) {
-    for (const [x, y] of [[5, 15], [4, 14], [4, 13], [14, 15], [15, 14], [15, 13]]) U(x, y, PAL.c);
-    U(4, 12, PAL.s);
-    U(15, 12, PAL.s);
-  } else if (arm === "jacks") {
-    sideArm(14, 0);
+  U(3, 6, PAL.G), U(2, 7, PAL.G), U(22, 6, PAL.o), U(23, 7, PAL.o);
+  if (!back) {
+    // curita en la frente
+    U(16, 3, PAL.b), U(17, 3, PAL.b), U(18, 3, PAL.b), U(17, 2, PAL.B), U(17, 4, PAL.B);
+  } else {
+    U(9, 4, PAL.b), U(10, 4, PAL.b), U(10, 3, PAL.B);
   }
-  if (arm === "can") {
-    // regadera verde en la mano derecha, vista de espaldas
-    for (const [x, y] of [[14, 16], [15, 16], [16, 16]]) U(x, y, PAL.c);
-    const green = col("#4f9a5c");
-    for (let x = 16; x <= 19; x++) for (let y = 15; y <= 17; y++) U(x, y, green);
-    U(20, 14, green);
-    U(21, 13, green);
-    U(17, 14, col("#3d7d4a"));
-  }
-  if (arm === "book") {
-    for (const [x, y] of [[5, 16], [5, 17], [6, 18], [14, 16], [14, 17], [13, 18]]) U(x, y, PAL.c);
-    const cover = col("#5b7bd5");
-    const page = col("#f6f0e2");
-    const flip = Math.sin(t * 0.9) > 0.92;
-    for (let x = 7; x <= 12; x++) {
-      U(x, 20, cover);
-      for (let y = 18; y <= 19; y++) U(x, y, x === 9 || x === 10 ? col("#cfc6b4") : page);
-    }
-    if (flip) U(11, 17, page), U(12, 17, page);
-    U(6, 19, PAL.s);
-    U(13, 19, PAL.s);
-  }
+  const sway = Math.sin(t * 2) > 0.5 ? 1 : 0;
+  U(12 + sway, -1, PAL.g), U(13, 0, PAL.g); // pelito
 
   if (!back) {
-    // Brazo derecho según la acción
-    if (arm === "cup") {
-      const cupCol = col("#f2efe8");
-      const stripe = col("#d97757");
-      if (sip) {
-        U(14, 16, PAL.c);
-        U(13, 15, PAL.c);
-        U(12, 14, PAL.s);
-        for (let x = 9; x <= 11; x++) for (let y = 12; y <= 14; y++) U(x, y, y === 13 ? stripe : cupCol);
-      } else {
-        U(14, 16, PAL.c);
-        U(14, 17, PAL.c);
-        U(14, 18, PAL.s);
-        for (let x = 12; x <= 14; x++) for (let y = 15; y <= 17; y++) U(x, y, y === 16 ? stripe : cupCol);
-      }
-    } else if (arm === "wave") {
+    // Brazos de acción delante del cuerpo
+    if (arm === "wave") {
       const w = Math.sin(t * 14) > 0 ? 1 : 0;
-      U(14, 16, PAL.c);
-      U(15, 15, PAL.c);
-      U(15, 14, PAL.c);
-      U(16 + w, 13, PAL.s);
-      U(16 + w, 12, PAL.s);
-    } else if (arm === "chin") {
-      U(14, 16, PAL.c);
-      U(14, 17, PAL.c);
-      U(13, 16, PAL.c);
-      U(12, 15, PAL.s);
-      U(13, 15, PAL.s);
+      for (const [x, y] of [[16, 15], [17, 14], [17, 13]]) U(x, y, PAL.G);
+      U(18 + w, 12, PAL.g);
     } else if (arm === "talk") {
       const up = Math.sin(t * 3) > 0 ? 1 : 0;
-      U(14, 16, PAL.c);
-      U(15, 16, PAL.c);
-      U(16, 15 - up, PAL.c);
-      U(17, 14 - up, PAL.s);
-    } else if (arm !== "none" && !holding) {
-      sideArm(14, -swing);
+      for (const [x, y] of [[16, 16], [17, 16], [18, 15 - up]]) U(x, y, PAL.G);
+      U(19, 14 - up, PAL.g);
+    } else if (arm === "chin") {
+      for (const [x, y] of [[16, 16], [15, 15], [14, 14]]) U(x, y, PAL.G);
+      U(13, 13, PAL.g);
+    } else if (arm === "reach") {
+      const w = Math.sin(t * 1.5) > 0 ? 1 : 0;
+      for (const [x, y] of [[9, 15], [8, 14], [8, 13], [7, 12]]) U(x, y, PAL.g);
+      U(7 - w, 11, PAL.g);
+      rightArm();
     }
 
-    // Cara
-    const le = 6 + look;
-    const re = 12 + look;
-    const eye = (x, rows) => {
-      for (const y of rows) U(x, y, PAL.e), U(x + 1, y, PAL.e);
-      U(x, rows[0], PAL.w);
+    // Cara: ojos negros grandes y separados, boca chiquita
+    const le = 8 + look;
+    const re = 16 + look;
+    const eyeAt = (x, up = 0) => {
+      U(x + 1, 7 - up, PAL.e);
+      for (let xx = x; xx <= x + 2; xx++) U(xx, 8 - up, PAL.e), U(xx, 9 - up, PAL.e);
+      U(x + 1, 10 - up, PAL.e);
+      U(x, 8 - up, PAL.w);
     };
-    if (blink || arm === "book" || (arm === "cup" && sip)) {
-      for (const x of [le, re]) U(x, 11, PAL.e), U(x + 1, 11, PAL.e);
+    if (blink) {
+      for (const x of [le, re]) for (let xx = x; xx <= x + 2; xx++) U(xx, 9, PAL.e);
     } else if (mood === "happy") {
-      for (const x of [le, re]) {
-        U(x, 10, PAL.e);
-        U(x + 1, 10, PAL.e);
-        U(x - 1, 11, PAL.e);
-        U(x + 2, 11, PAL.e);
-      }
+      for (const x of [le, re]) U(x, 9, PAL.e), U(x + 1, 8, PAL.e), U(x + 2, 9, PAL.e);
     } else if (mood === "surprised") {
-      eye(le, [9, 10, 11]);
-      eye(re, [9, 10, 11]);
-    } else if (mood === "sad") {
-      for (const x of [le, re]) U(x, 11, PAL.e), U(x + 1, 11, PAL.e);
-      U(le, 10, PAL.e);
-      U(re + 1, 10, PAL.e);
-    } else if (mood === "thinking") {
-      eye(le - 1, [9, 10]);
-      eye(re - 1, [9, 10]);
+      for (const x of [le, re]) {
+        eyeAt(x);
+        U(x + 3, 8, PAL.e), U(x + 3, 9, PAL.e);
+      }
     } else {
-      eye(le, [10, 11]);
-      eye(re, [10, 11]);
+      const up = arm === "reach" || mood === "thinking" ? 1 : 0;
+      eyeAt(le, up);
+      eyeAt(re, up);
     }
-    U(5, 12, PAL.b);
-    U(14, 12, PAL.b);
-    if (mood === "happy") U(6, 12, PAL.b), U(13, 12, PAL.b);
+    // ojeras de cansancio
+    for (const x of [le, re]) U(x, 11, PAL.G), U(x + 2, 11, PAL.G);
+    if (mood === "sad") U(le - 1, 6, PAL.G), U(le, 5, PAL.G), U(re + 3, 6, PAL.G), U(re + 2, 5, PAL.G);
 
     let mouthPx;
-    if (mouth > 0.5 || mood === "surprised") mouthPx = [[9, 13], [10, 13], [9, 14], [10, 14]];
-    else if (mood === "happy") mouthPx = [[8, 13], [9, 13], [10, 13], [11, 13], [9, 14], [10, 14]];
-    else if (mood === "sad") mouthPx = [[8, 14], [9, 13], [10, 13], [11, 14]];
-    else if (mood === "thinking") mouthPx = [[10, 13], [11, 13]];
-    else mouthPx = [[9, 13], [10, 13]];
-    if (!(arm === "cup" && sip)) for (const [x, y] of mouthPx) U(x, y, PAL.m);
-    if (mood === "sad") U(17, 6, PAL.d), U(17, 7, PAL.d);
+    if (mouth > 0.5) mouthPx = [[12, 12, PAL.M], [13, 12, PAL.M], [12, 13, PAL.M], [13, 13, PAL.M]];
+    else if (mood === "happy") mouthPx = [[11, 12, PAL.m], [12, 13, PAL.m], [13, 13, PAL.m], [14, 12, PAL.m]];
+    else if (mood === "sad") mouthPx = [[11, 13, PAL.m], [12, 12, PAL.m], [13, 12, PAL.m], [14, 13, PAL.m]];
+    else if (mood === "surprised") mouthPx = [[12, 12, PAL.m], [13, 12, PAL.m], [12, 13, PAL.m], [13, 13, PAL.m]];
+    else mouthPx = [[12, 13, PAL.m], [13, 13, PAL.m]];
+    for (const [x, y, c] of mouthPx) U(x, y, c);
+  } else if (arm === "ear") {
+    // de espaldas, con la mano en el tubo y la cabeza ladeada
+    for (const [x, y] of [[9, 15], [8, 14], [7, 13], [6, 12]]) U(x, y, PAL.g);
+    U(5, 11, PAL.g);
   }
 
   // Contorno automático
@@ -449,15 +404,52 @@ export function buildSprite(o = {}) {
       if ((x > 0 && g[i - 1]) || (x < W - 1 && g[i + 1]) || (y > 0 && g[i - W]) || (y < H - 1 && g[i + W])) out[i] = PAL.o;
     }
   }
-  return { g: out, w: W, h: H, ax: 10 + SX, ay: (sit ? 23 : 27) + SY };
+  return { g: out, w: W, h: H, ax: 13 + SX, ay: (sit ? 23 : 28) + SY, ankle: { x: 11 + SX, y: (sit ? 24 : 27) + SY } };
 }
 
-function rotateCCW(s) {
-  const r = new Uint32Array(s.w * s.h);
-  for (let y = 0; y < s.h; y++) {
-    for (let x = 0; x < s.w; x++) r[(s.w - 1 - x) * s.h + y] = s.g[y * s.w + x];
+// Boca abajo en el piso, dibujando con un crayón (de frente, la cabeza abajo y el cuerpo detrás).
+function buildProne({ blink = false, t = 0 }) {
+  const W = 30;
+  const H = 22;
+  const g = new Uint32Array(W * H);
+  const P = (x, y, c) => {
+    if (c && x >= 0 && y >= 0 && x < W && y < H) g[y * W + x] = c;
+  };
+  // cuerpo detrás de la cabeza (más lejos = más arriba y a la derecha)
+  for (let y = 4; y <= 9; y++) for (let x = 15; x <= 24; x++) {
+    const dx = (x + 0.5 - 20) / 5.2;
+    const dy = (y + 0.5 - 7) / 3.2;
+    if (dx * dx + dy * dy <= 1) P(x, y, x >= 21 ? PAL.r : PAL.G);
   }
-  return { g: r, w: s.h, h: s.w, ax: Math.floor(s.h / 2), ay: s.w - 3 };
+  const kick = Math.sin(t * 3) > 0 ? 1 : 0;
+  P(24, 2 + kick, PAL.g), P(25, 1 + kick, PAL.g), P(26, 3 - kick, PAL.G), P(27, 2 - kick, PAL.G); // pies al aire
+  P(24, 3 + kick, PAL.s);
+  // cabeza
+  for (let py = 3; py <= 17; py++) for (let px = 2; px <= 22; px++) {
+    const hx = (px + 0.5 - 12) / 8;
+    const hy = (py + 0.5 - 10) / 6.4;
+    if (hx * hx + hy * hy <= 1) P(px, py, py >= 14 ? PAL.G : PAL.g);
+  }
+  for (const [x, y] of [[2, 8], [1, 8], [0, 9], [1, 9], [22, 8], [23, 8], [24, 9], [23, 9]]) P(x, y, PAL.g);
+  P(14, 5, PAL.b), P(15, 5, PAL.b), P(16, 5, PAL.b);
+  // ojos mirando hacia abajo, al papel
+  for (const x of [7, 14]) {
+    if (blink) for (let xx = x; xx <= x + 2; xx++) P(xx, 11, PAL.e);
+    else for (let xx = x; xx <= x + 2; xx++) P(xx, 10, PAL.e), P(xx, 11, PAL.e);
+  }
+  P(11, 14, PAL.m), P(12, 14, PAL.m);
+  // brazos al frente con el crayón
+  const sc = Math.round(Math.sin(t * 9) * 1.5);
+  for (const [x, y] of [[5, 16], [4, 17], [19, 16], [20, 17]]) P(x, y, PAL.g);
+  P(21 + sc, 18, PAL.g);
+  P(22 + sc, 18, col("#e0483b")), P(23 + sc, 19, col("#e0483b"));
+  const out = g.slice();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    if (g[i]) continue;
+    if ((x > 0 && g[i - 1]) || (x < W - 1 && g[i + 1]) || (y > 0 && g[i - W]) || (y < H - 1 && g[i + W])) out[i] = PAL.o;
+  }
+  return { g: out, w: W, h: H, ax: 12, ay: 19, ankle: { x: 24, y: 4 } };
 }
 
 function blit(b, s, sx, sy, mirror = false) {
@@ -471,12 +463,12 @@ function blit(b, s, sx, sy, mirror = false) {
   }
 }
 
-// Avatar para íconos: busto del personaje en pixel art.
+// Avatar para íconos: la cara del duende.
 export function renderAvatar(canvas, { maskable = false, rounded = false } = {}) {
   const size = canvas.width;
   const ctx = canvas.getContext("2d");
-  const s = buildSprite({ mood: "happy" });
-  const cropH = 24;
+  const s = buildSprite({ mood: "neutral" });
+  const cropH = 20;
   const tmp = document.createElement("canvas");
   tmp.width = s.w;
   tmp.height = cropH;
@@ -488,63 +480,64 @@ export function renderAvatar(canvas, { maskable = false, rounded = false } = {})
     ctx.roundRect(0, 0, size, size, size * 0.22);
     ctx.clip();
   }
-  const g = ctx.createLinearGradient(0, 0, 0, size);
-  g.addColorStop(0, "#3b5a80");
-  g.addColorStop(1, "#16242f");
-  ctx.fillStyle = g;
+  const grad = ctx.createRadialGradient(size / 2, size * 0.35, size * 0.05, size / 2, size / 2, size * 0.75);
+  grad.addColorStop(0, "#5a5340");
+  grad.addColorStop(1, "#161616");
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
-  const px = Math.max(1, Math.floor((size * (maskable ? 0.6 : 0.84)) / s.w));
+  const px = Math.max(1, Math.floor((size * (maskable ? 0.7 : 0.94)) / s.w));
   ctx.imageSmoothingEnabled = false;
   const w = s.w * px;
   const h = cropH * px;
-  ctx.drawImage(tmp, Math.round((size - w) / 2), Math.round(size - h - (maskable ? size * 0.14 : 0)), w, h);
+  ctx.drawImage(tmp, Math.round((size - w) / 2), Math.round((size - h) / 2 + size * 0.04), w, h);
 }
 
-// ---------- El depa ----------
+// ---------- Ideas que imagina mirando la pared ----------
+const IDEAS = {
+  nube: ["..xxx...", ".xxxxx..", "xxxxxxxx", ".xxxxxx."],
+  arbol: ["..xxx..", ".xxxxx.", "xxxxxxx", ".xxxxx.", "...x...", "...x..."],
+  pajaro: ["x.....x", ".x...x.", "..x.x..", "...x..."],
+  sol: ["x..x..x", ".xxxxx.", "xxxxxxx", ".xxxxx.", "x..x..x"],
+  familia: ["x...x..x", "x...x..x", "xxx.xxxxx", ".x...x.x.", "x.x.x.x.x"],
+  casa: ["...x...", "..xxx..", ".xxxxx.", "xxxxxxx", ".x.x.x.", ".xxxxx."],
+};
+const IDEA_COLORS = { nube: "#e8ecf2", arbol: "#4f9a5c", pajaro: "#3b3b3b", sol: "#ffd84a", familia: "#d9483b", casa: "#c98a4a" };
+const IDEA_NAMES = Object.keys(IDEAS);
 
-// Lugares a los que camina. z = altura del asiento.
+// ---------- El sótano ----------
+
+// Lugares (x, y en el piso; z = altura si está sentado)
 const SPOTS = {
-  desk: { x: 70, y: 21, z: 10, pose: "sit", view: "back", via: [{ x: 80, y: 31 }] },
-  window: { x: 35, y: 10, z: 0, pose: "stand", view: "back" },
-  couch: { x: 11, y: 64, z: 8, pose: "sit", view: "front", via: [{ x: 26, y: 64 }] },
-  shelf: { x: 18, y: 25, z: 0, pose: "stand", view: "back" },
-  rug: { x: 44, y: 60, z: 0, pose: "lie" },
-  bed: { x: 77, y: 53, z: 8, pose: "lie", bed: true, via: [{ x: 56, y: 52 }] },
-  bedside: { x: 76, y: 60, z: 8, pose: "sit", view: "front", via: [{ x: 62, y: 67 }] },
-  plantcare: { x: 25, y: 7, z: 0, pose: "stand", view: "back", mirror: true }, // a la derecha de la planta, mirándola
-  center: { x: 58, y: 66, z: 0, pose: "stand", view: "front" },
+  bucket: { x: 41, y: 16, z: 7, pose: "sit", view: "back" }, // sobre el balde, mirando la pared vacía
+  roach: { x: 52, y: 60, z: 0, pose: "crouch", view: "front" },
+  drawing: { x: 33, y: 66, z: 0, pose: "prone" },
+  pipe: { x: 9, y: 79, z: 0, pose: "stand", view: "back", mirror: true }, // oreja en el tubo
+  treasure: { x: 17, y: 17, z: 0, pose: "crouch", view: "back" },
+  light: { x: 48, y: 51, z: 0, pose: "stand", view: "front" },
+  corner: { x: 86, y: 14, z: 0, pose: "hug", view: "front" }, // junto al radiador
+  center: { x: 56, y: 66, z: 0, pose: "stand", view: "front" },
 };
-const HUB = { x: 52, y: 46 };
+const HUB = { x: 50, y: 48 };
+const BULB = { x: 48, y: 48, z: 54 };
+const CHAIN_ANCHOR = { x: 70, y: 5, z: 4 };
 
-// Su vida en el cuarto: actividades y en qué lugar las hace.
 const ACTIVITIES = {
-  work: { spot: "desk", label: "trabajando en su escritorio", work: true },
-  window: { spot: "window", label: "mirando por la ventana" },
-  shelf: { spot: "shelf", label: "eligiendo un libro" },
-  plant: { spot: "plantcare", arm: "can", label: "regando la planta" },
-  read: { spot: "couch", arm: "book", label: "leyendo en el sofá" },
-  bedread: { spot: "bedside", arm: "book", label: "leyendo en la cama" },
-  tea: { spot: "couch", arm: "cup", label: "tomando té" },
-  music: { spot: "couch", label: "escuchando música" },
-  daydream: { spot: "rug", label: "soñando despierto" },
-  exercise: { spot: "center", arm: "jacks", label: "haciendo ejercicio" },
-  sleep: { spot: "bed", label: "durmiendo", sleep: true },
+  wall: { spot: "bucket", label: "viendo la pared", thoughts: true },
+  roach: { spot: "roach", label: "con su cucaracha", arm: "pet" },
+  draw: { spot: "drawing", label: "dibujando" },
+  pipes: { spot: "pipe", label: "escuchando los tubos", arm: "ear" },
+  treasures: { spot: "treasure", label: "ordenando sus cosas", arm: "pet" },
+  dust: { spot: "light", label: "mirando el polvo flotar", arm: "reach" },
+  corner: { spot: "corner", label: "en el rincón" },
+  sleep: { spot: "corner", label: "durmiendo", sleep: true },
 };
 
-// Qué le gusta hacer a cada hora del día (con pesos). Sin energía, no trabaja.
-function routine(hour, offDuty) {
-  let list;
-  if (hour >= 23 || hour < 7) list = [["sleep", 1]];
-  else if (hour < 8.5) list = [["tea", 3], ["exercise", 2], ["window", 2], ["plant", 2]];
-  else if (hour < 12.5) list = [["work", 6], ["window", 1], ["plant", 1], ["shelf", 1], ["tea", 1]];
-  else if (hour < 14) list = [["tea", 3], ["read", 2], ["music", 2], ["daydream", 1]];
-  else if (hour < 18.5) list = [["work", 5], ["shelf", 1], ["window", 1], ["read", 1], ["plant", 1]];
-  else if (hour < 20.5) list = [["exercise", 2], ["read", 2], ["music", 2], ["tea", 1], ["daydream", 1]];
-  else list = [["bedread", 3], ["read", 2], ["tea", 2], ["music", 1], ["daydream", 1]];
-  if (offDuty) {
-    list = list.filter(([a]) => a !== "work");
-    if (!list.length) list = [["read", 2], ["tea", 2], ["daydream", 1], ["music", 1]];
-  }
+// Qué hace según la hora y cómo va todo. Sin energía (o tras mucho rato solo), al rincón.
+function routine(hour, offDuty, lonely) {
+  if (hour >= 23 || hour < 7) return [["sleep", 1]];
+  if (offDuty) return [["corner", 1]];
+  const list = [["wall", 3], ["roach", 2], ["draw", 2], ["pipes", 1], ["treasures", 1], ["dust", 1], ["corner", 1]];
+  if (lonely) list.push(["corner", 5]);
   return list;
 }
 
@@ -558,9 +551,10 @@ export class Scene {
     this.lowCtx = this.low.getContext("2d");
     this.buf = new Buf(LW, LH);
     this.t = 0;
-
-    // Al abrir la app ya está haciendo lo que le toca a esta hora (de noche, durmiendo).
+    this.lastInteraction = 0;
     this.offDuty = false;
+
+    // Al abrir la app ya está haciendo lo suyo (de noche, durmiendo en el rincón).
     this.activity = this.pickActivity();
     const startName = ACTIVITIES[this.activity].spot;
     const start = SPOTS[startName];
@@ -574,7 +568,7 @@ export class Scene {
       arrived: true,
       moving: false,
       view: start.view || "front",
-      mirror: false,
+      mirror: Boolean(start.mirror),
       frame: 0,
       frameT: 0,
       nextBlink: 2,
@@ -583,7 +577,6 @@ export class Scene {
     };
     this.mode = "life";
     this.activityUntil = this.activityDuration(this.activity);
-    this.lastInteraction = -999;
     this.mood = "neutral";
     this.moodUntil = 0;
     this.thinking = false;
@@ -591,9 +584,13 @@ export class Scene {
     this.emote = null;
     this.particles = [];
     this.speech = { full: "", shown: 0, active: false, done: true, hideAt: 0 };
-    this.nextSteam = 0;
-    this.nextDust = 0;
     this.head = { x: 0, y: 0, foot: 0 };
+    this.ankle = null;
+    this.idea = IDEA_NAMES[0];
+    this.nextIdea = 0;
+    this.nextDust = 0;
+    // La cucaracha mascota
+    this.roach = { x: 62, y: 70, tx: 62, ty: 70, wait: 2, frame: 0, dir: 1 };
 
     this.buildStatic();
     this.resize();
@@ -619,36 +616,30 @@ export class Scene {
   // ---------- API pública (usada por app.js) ----------
 
   userTyping() {
-    // Sin energía no se levanta a conversar: sigue con lo suyo.
+    // Sin energía no se levanta del rincón.
     if (this.mode === "life" && !this.offDuty) this.attend();
     this.lastInteraction = this.t;
   }
 
-  // Sin energía (se acabó el uso del plan): no trabaja y se dedica a sus cosas.
   setOffDuty(off) {
     if (this.offDuty === off) return;
     this.offDuty = off;
-    if (off && this.activity === "work") this.activityUntil = 0;
+    if (off && this.mode === "life") this.activityUntil = 0;
   }
 
-  // Qué está haciendo ahora, para mostrarlo en la app.
   statusLabel() {
-    if (this.mode === "work") return "programando";
+    if (this.mode === "work") return "trabajando en tu proyecto";
     if (this.mode === "attend") return this.thinking ? "pensando" : "conversando contigo";
-    const act = ACTIVITIES[this.activity];
-    return this.ch.arrived ? act.label : "caminando por su pieza";
+    return this.ch.arrived ? ACTIVITIES[this.activity].label : "caminando por el sótano";
   }
 
   activityLabel() {
-    return ACTIVITIES[this.activity]?.label || "descansando";
-  }
-
-  hourNow() {
-    return this.hour();
+    return ACTIVITIES[this.activity]?.label || "en el rincón";
   }
 
   pickActivity() {
-    const options = routine(this.hour(), this.offDuty);
+    const lonely = this.t - this.lastInteraction > 15 * 60;
+    const options = routine(this.hour(), this.offDuty, lonely);
     const pool = options.length > 1 ? options.filter(([a]) => a !== this.activity) : options;
     let r = Math.random() * pool.reduce((sum, [, w]) => sum + w, 0);
     for (const [name, w] of pool) if ((r -= w) <= 0) return name;
@@ -656,15 +647,15 @@ export class Scene {
   }
 
   activityDuration(name) {
-    return (this.t || 0) + (ACTIVITIES[name].sleep ? 90 : 25 + Math.random() * 45);
+    return (this.t || 0) + (ACTIVITIES[name].sleep || name === "corner" ? 90 : 25 + Math.random() * 45);
   }
 
-  // Modo código: se sienta en el escritorio a teclear mientras Claude Code trabaja.
+  // Modo código: se tira al piso a "trabajar" con sus crayones mientras Claude Code trabaja.
   startWorking() {
     this.mode = "work";
     this.thinking = false;
     this.speech = { full: "", shown: 0, active: false, done: false, hideAt: 0 };
-    this.goTo("desk");
+    this.goTo("drawing");
     this.lastInteraction = this.t;
   }
 
@@ -704,6 +695,12 @@ export class Scene {
     this.lastInteraction = this.t;
   }
 
+  // Dice algo nuevo (por ejemplo, al regalar un dibujo), aunque ya haya terminado de hablar.
+  speak(text) {
+    this.speech = { full: text, shown: 0, active: true, done: true, hideAt: 0 };
+    this.lastInteraction = this.t;
+  }
+
   endSpeech() {
     this.thinking = false;
     this.speech.done = true;
@@ -720,7 +717,6 @@ export class Scene {
   // ---------- Movimiento ----------
 
   attend() {
-    // Si estaba durmiendo, se despierta.
     if (this.mode === "life" && ACTIVITIES[this.activity]?.sleep) {
       this.emote = { name: "bang", color: col("#ffd36b"), start: this.t, until: this.t + 1.2 };
     }
@@ -731,13 +727,10 @@ export class Scene {
   goTo(name) {
     const ch = this.ch;
     if (ch.spot === name && (ch.arrived || ch.path.length)) return;
-    const from = SPOTS[ch.spot];
     const to = SPOTS[name];
     const path = [];
-    if (ch.arrived && from.via) path.push(...[...from.via].reverse());
-    const last = path[path.length - 1] || ch;
-    if (Math.hypot(last.x - HUB.x, last.y - HUB.y) > 8) path.push(HUB);
-    if (to.via) path.push(...to.via);
+    const last = ch;
+    if (Math.hypot(last.x - HUB.x, last.y - HUB.y) > 10 && Math.hypot(to.x - HUB.x, to.y - HUB.y) > 10) path.push(HUB);
     path.push(to);
     ch.path = path;
     ch.spot = name;
@@ -752,14 +745,14 @@ export class Scene {
     ch.moving = false;
     if (!ch.arrived) {
       if (ch.seat && ch.sitT > 0) {
-        ch.sitT = Math.max(0, ch.sitT - dt * 4); // levantarse antes de caminar
+        ch.sitT = Math.max(0, ch.sitT - dt * 4);
         if (ch.sitT === 0) ch.seat = null;
       } else {
         const target = ch.path[0];
         const dx = target.x - ch.x;
         const dy = target.y - ch.y;
         const dist = Math.hypot(dx, dy);
-        const step = 26 * dt;
+        const step = 20 * dt; // pasitos cortos
         if (dist <= step) {
           ch.x = target.x;
           ch.y = target.y;
@@ -782,7 +775,7 @@ export class Scene {
           ch.view = dx + dy >= 0 ? "front" : "back";
           ch.mirror = dx - dy < 0;
           ch.frameT += dt;
-          if (ch.frameT > 0.13) {
+          if (ch.frameT > 0.15) {
             ch.frameT = 0;
             ch.frame = (ch.frame + 1) % 4;
           }
@@ -792,7 +785,7 @@ export class Scene {
       ch.sitT = Math.min(1, ch.sitT + dt * 4);
     }
 
-    // Su vida: cuando termina una actividad, elige la siguiente según la hora.
+    // Su rutina: cuando termina una actividad, elige otra.
     if (this.mode === "life" && ch.arrived && t > this.activityUntil) {
       this.activity = this.pickActivity();
       this.activityUntil = this.activityDuration(this.activity);
@@ -814,71 +807,89 @@ export class Scene {
     const sp = this.speech;
     if (sp.active && sp.shown < sp.full.length) {
       const backlog = sp.full.length - sp.shown;
-      const cps = backlog > 220 ? 90 : backlog > 120 ? 55 : 34;
+      const cps = backlog > 220 ? 90 : backlog > 120 ? 55 : 30;
       sp.shown = Math.min(sp.full.length, sp.shown + cps * dt);
       sp.hideAt = 0;
     } else if (sp.active && sp.done && !sp.hideAt) {
-      sp.hideAt = t + clamp(sp.full.length / 25, 3, 9);
+      sp.hideAt = t + clamp(sp.full.length / 22, 3, 9);
     }
     if (sp.hideAt && t > sp.hideAt) sp.active = false;
 
     if (t > ch.nextBlink) {
-      ch.blink = 0.14;
+      ch.blink = 0.16;
       ch.nextBlink = t + 2.5 + Math.random() * 3.5;
     }
     ch.blink = Math.max(0, ch.blink - dt);
     if (!ch.moving && Math.random() < dt * 0.3) ch.look = this.mode === "attend" ? 0 : Math.floor(Math.random() * 3) - 1;
 
-    // Partículas ambientales
-    if (t > this.nextSteam) {
-      const [mx, my] = proj(81.5, 7.5, 21);
-      this.spawn("steam", mx + (Math.random() - 0.5) * 2, my);
-      this.nextSteam = t + 0.35 + Math.random() * 0.4;
-    }
-    if (t > this.nextDust && this.daylight() > 0.4) {
-      const [dx, dy] = proj(26 + Math.random() * 30, 6 + Math.random() * 30, 4 + Math.random() * 40);
-      this.spawn("dust", dx, dy);
-      this.nextDust = t + 0.3;
-    }
-    // Detalles de cada actividad
+    // Lo que pasa en cada actividad
     const doing = this.mode === "life" && ch.arrived && (!ch.seat || ch.sitT > 0.9) ? this.activity : null;
-    if (doing === "music" && Math.random() < dt * 0.7) this.spawn("note", this.head.x + 6, this.head.y);
-    if (doing === "sleep" && Math.random() < dt * 0.6) this.spawn("z", this.head.x - 6, this.head.y - 2);
-    if (doing === "daydream" && Math.random() < dt * 0.5) {
-      this.spawn(this.daylight() < 0.5 ? "z" : "note", this.head.x - 4, this.head.y - 2);
+    if (doing === "wall" && t > this.nextIdea) {
+      this.idea = IDEA_NAMES[Math.floor(Math.random() * IDEA_NAMES.length)];
+      this.nextIdea = t + 4 + Math.random() * 3;
     }
-    if (doing === "tea" && Math.random() < dt * 2.5) {
-      const sipping = this.sipping();
-      this.spawn("steam", this.head.x + (sipping ? 0 : 3) + (Math.random() - 0.5) * 2, this.head.y + (sipping ? 11 : 14));
+    if (doing === "sleep" && Math.random() < dt * 0.6) this.spawn("z", this.head.x - 6, this.head.y);
+    if (doing === "pipes" && Math.random() < dt * 1.2) {
+      const [px, py] = proj(1.5, 76, 30 + Math.random() * 20);
+      this.spawn("sound", px + 2, py);
     }
-    if (doing === "plant" && this.spout && Math.random() < dt * 14) {
-      // el agua sale del pico de la regadera y cae sobre la planta
-      const p = this.spawn("drop", this.spout.x, this.spout.y);
-      p.vx = this.spout.dir * (10 + Math.random() * 8);
-      p.vy = 2 + Math.random() * 4;
+    if ((doing === "draw" || this.mode === "work") && ch.arrived && Math.random() < dt * 0.8) this.spawn("spark", this.head.x - 8, this.head.y + 14);
+    // Polvo flotando en la luz de la bombilla (no si está apagada)
+    if (!this.offDuty && t > this.nextDust) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 14;
+      const [dx, dy] = proj(BULB.x + Math.cos(a) * r, BULB.y + Math.sin(a) * r, 8 + Math.random() * 40);
+      this.spawn("dust", dx, dy);
+      this.nextDust = t + (doing === "dust" ? 0.08 : 0.22);
     }
+
+    this.updateRoach(dt, doing);
+
     for (const p of this.particles) {
       p.life += dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      if (p.type === "drop") p.vy += 90 * dt; // gravedad
     }
     this.particles = this.particles.filter((p) => p.life < p.max);
   }
 
-  // Tomando té: cada tanto se lleva la taza a la boca.
-  sipping() {
-    return this.t % 6 < 1.4;
+  // La cucaracha camina despacio por el piso; si él juega con ella, se queda cerca.
+  updateRoach(dt, doing) {
+    const r = this.roach;
+    r.frame += dt * 10;
+    if (r.wait > 0) {
+      r.wait -= dt;
+      return;
+    }
+    const near = doing === "roach";
+    const dx = r.tx - r.x;
+    const dy = r.ty - r.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.5) {
+      r.wait = near ? 0.6 + Math.random() : 1 + Math.random() * 4;
+      if (near) {
+        const a = Math.random() * Math.PI * 2;
+        r.tx = SPOTS.roach.x + 4 + Math.cos(a) * 4;
+        r.ty = SPOTS.roach.y + 5 + Math.sin(a) * 3;
+      } else {
+        r.tx = 20 + Math.random() * 70;
+        r.ty = 26 + Math.random() * 64;
+      }
+      return;
+    }
+    const step = Math.min(dist, (near ? 3 : 5) * dt);
+    r.x += (dx / dist) * step;
+    r.y += (dy / dist) * step;
+    r.dir = dx - dy < 0 ? -1 : 1;
   }
 
   spawn(type, x, y) {
     const p = { type, x, y, life: 0, vx: 0, vy: 0, max: 1, seed: Math.random() * 10 };
-    if (type === "drop") Object.assign(p, { vy: 22, max: 0.45 });
     if (type === "heart") Object.assign(p, { vx: (Math.random() - 0.5) * 10, vy: -14 - Math.random() * 6, max: 1.6 });
-    if (type === "steam") Object.assign(p, { vy: -5, max: 1.8 });
-    if (type === "dust") Object.assign(p, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, max: 4 });
-    if (type === "note" || type === "z") Object.assign(p, { vx: 3 + Math.random() * 3, vy: -8, max: 2 });
-    if (type === "spark") Object.assign(p, { vx: (Math.random() - 0.5) * 30, vy: -12 - Math.random() * 16, max: 0.8 });
+    if (type === "dust") Object.assign(p, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, max: 3.5 });
+    if (type === "z") Object.assign(p, { vx: -3 - Math.random() * 3, vy: -8, max: 2 });
+    if (type === "sound") Object.assign(p, { vx: 6, vy: -2, max: 1.2 });
+    if (type === "spark") Object.assign(p, { vx: (Math.random() - 0.5) * 10, vy: -6, max: 0.6 });
     this.particles.push(p);
     return p;
   }
@@ -888,8 +899,7 @@ export class Scene {
     const x = ((e.clientX - rect.left) / rect.width) * LW;
     const y = ((e.clientY - rect.top) / rect.height) * LH;
     const h = this.head;
-    if (Math.abs(x - h.x) < 12 && y > h.y - 4 && y < h.foot + 3) {
-      for (let i = 0; i < 6; i++) this.spawn("spark", h.x, h.y + 4);
+    if (Math.abs(x - h.x) < 14 && y > h.y - 4 && y < h.foot + 3) {
       this.spawn("heart", h.x, h.y - 4);
       if (this.mood === "neutral") {
         this.mood = "happy";
@@ -898,21 +908,11 @@ export class Scene {
     }
   }
 
-  // ---------- Hora del día ----------
-
   hour() {
     const q = new URLSearchParams(location.search).get("hora");
     if (q !== null && q !== "" && Number(q) >= 0 && Number(q) < 24) return Number(q);
     const d = new Date();
     return d.getHours() + d.getMinutes() / 60;
-  }
-
-  daylight() {
-    const h = this.hour();
-    if (h >= 7.5 && h <= 17.5) return 1;
-    if (h > 17.5 && h < 20) return 1 - (h - 17.5) / 2.5;
-    if (h > 5 && h < 7.5) return (h - 5) / 2.5;
-    return 0;
   }
 
   // ---------- Pantalla ----------
@@ -923,7 +923,7 @@ export class Scene {
     const pw = parent.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const ph = parent.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
     let s = Math.max(0.5, Math.min(pw / LW, ph / LH));
-    if (s >= 2) s = Math.floor(s); // escala entera = pixeles parejos
+    if (s >= 2) s = Math.floor(s);
     this.dpr = window.devicePixelRatio || 1;
     this.canvas.style.width = `${LW * s}px`;
     this.canvas.style.height = `${LH * s}px`;
@@ -933,35 +933,27 @@ export class Scene {
   }
 
   buildStatic() {
-    let seed = 11;
-    const r = () => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    };
-    const palette = ["#d97757", "#5b7bd5", "#e9b44c", "#6aa58e", "#a26bb5", "#e07a8a", "#4fa3b8", "#c9b37e"];
-    // Libros de la estantería: por cada repisa, lista de [desde y, hasta y, alto, color]
-    this.books = [0, 1, 2].map(() => {
-      const list = [];
-      let y = 7.2;
-      while (y < 26.5) {
-        const w = 1 + Math.floor(r() * 2.2);
-        if (r() < 0.12) {
-          y += 2;
-          continue;
-        }
-        list.push([y, Math.min(26.8, y + w), 7 + Math.floor(r() * 4), col(palette[Math.floor(r() * palette.length)])]);
-        y += w;
+    // Grietas en las paredes: celdas (a, z) del plano de cada pared.
+    const crack = (points) => {
+      const set = new Set();
+      for (let i = 0; i < points.length - 1; i++) {
+        const [a0, z0] = points[i];
+        const [a1, z1] = points[i + 1];
+        const n = Math.ceil(Math.hypot(a1 - a0, z1 - z0) * 2);
+        for (let k = 0; k <= n; k++) set.add(`${Math.round(lerp(a0, a1, k / n))},${Math.round(lerp(z0, z1, k / n))}`);
       }
-      return list;
-    });
-    this.skyline = [];
-    let x = 22;
-    while (x < 48) {
-      const w = 2 + Math.floor(r() * 4);
-      const h = 3 + Math.floor(r() * 10);
-      for (let i = 0; i < w; i++) this.skyline[x + i] = h;
-      x += w;
-    }
+      return set;
+    };
+    this.leftCrack = crack([[24, 70], [26, 62], [23, 55], [27, 47], [25, 40]]);
+    this.rightCrack = crack([[58, 70], [55, 63], [59, 57], [56, 50]]);
+    this.crayons = [
+      [46, 72, "#e0483b", 0],
+      [52, 79, "#3b82e0", 1],
+      [60, 70, "#e9c33b", 0],
+      [38, 77, "#47b35b", 1],
+      [68, 62, "#a35bd1", 0],
+      [27, 58, "#ff8a3d", 1],
+    ];
   }
 
   // ---------- Dibujo ----------
@@ -969,19 +961,18 @@ export class Scene {
   draw() {
     const b = this.buf;
     b.d.fill(BG);
-    const day = this.daylight();
-    this.prepareSky(day);
     this.drawWalls(b);
-    this.drawFloor(b, day);
+    this.drawFloor(b);
+    this.drawChain(b);
 
     const items = this.furnitureItems();
-    const inBed = this.ch.seat?.bed && this.ch.sitT > 0.5;
-    items.push({ depth: inBed ? 137 : this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
+    items.push({ depth: this.roach.x + this.roach.y, draw: () => this.drawRoach(b) });
+    items.push({ depth: this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
     items.sort((a, c) => a.depth - c.depth);
     for (const it of items) it.draw(b);
 
-    this.applyLight(b, day);
-    this.drawStringLights(b, day);
+    this.applyLight(b);
+    this.drawBulb(b);
     this.drawParticles(b);
     this.drawEmote(b);
     this.drawThought(b);
@@ -994,74 +985,30 @@ export class Scene {
     this.drawSpeech(ctx);
   }
 
-  prepareSky(day) {
-    const h = this.hour();
-    const dusk = h > 16 && h < 21 ? 1 - Math.abs(h - 18.5) / 2.5 : h > 4.5 && h < 8.5 ? 1 - Math.abs(h - 6.5) / 2 : 0;
-    const top = mixHex(mixHex("#141a3a", "#6fb6ea", day), "#e8875a", clamp(dusk, 0, 1) * 0.5);
-    const bottom = mixHex(mixHex("#2e3466", "#cdebfa", day), "#ffbf73", clamp(dusk, 0, 1) * 0.8);
-    this.sky = [0, 1, 2, 3, 4].map((i) => col(mixHex(bottom, top, i / 4)));
-    this.skyDay = day;
-  }
-
-  windowFn(x, z, px, py) {
-    const day = this.skyDay;
-    if (x < 22 || x >= 48 || z < 28 || z >= 56) {
-      const inner = x >= 21 && x < 49 && z >= 27 && z < 57;
-      return inner ? col("#cdbfa8") : col("#efe3cf");
-    }
-    if ((x >= 34.5 && x < 35.5) || (z >= 41.5 && z < 42.5)) return col("#efe3cf");
-    const fx = Math.floor(x);
-    const bh = this.skyline[fx] || 0;
-    if (z < 28 + bh) {
-      const lit = day < 0.5 && hash(fx * 7, Math.floor(z)) > 0.62 && fx % 2 === 0 && Math.floor(z) % 2 === 0;
-      if (lit) return col("#ffd27a");
-      return col(mixHex("#1d2447", "#7d93ad", day));
-    }
-    // Sol o luna
-    const cx = day > 0.5 ? 44 : 27;
-    const cz = 50;
-    if (Math.hypot((x - cx) * 0.9, z - cz) < 3.2) {
-      if (day > 0.5) return col("#ffe58a");
-      if (Math.hypot(x - cx - 1.6, z - cz - 0.8) > 2.6) return col("#f4f1dc");
-    }
-    // Nubes
-    for (const [ox, oz, w] of [[0, 52, 6], [13, 47, 5]]) {
-      const ccx = ((this.t * 1.5 + ox) % 32) + 22;
-      if (Math.abs(x - ccx) < w && Math.abs(z - oz) < 1.4 - Math.abs(x - ccx) / (w * 2)) {
-        return col(day > 0.5 ? "#ffffff" : "#5a6190");
-      }
-    }
-    if (day < 0.6 && hash(fx * 13, Math.floor(z) * 7) > 0.94 && Math.sin(this.t * 2 + fx) > -0.3) return col("#ffffff");
-    const k = clamp((z - 28) / 28, 0, 0.999);
-    return this.sky[clamp(Math.floor(k * 4 + bayer(px, py)), 0, 4)];
-  }
-
   drawWalls(b) {
-    const cap = col(shade("#d9a066", 0.16));
-    const wallFn = (base) => {
-      const wall = col(base);
-      const dot = col(shade(base, 0.1));
-      const panel = col(shade(base, -0.18));
-      const seam = col(shade(base, -0.3));
-      const rail = col(shade(base, 0.2));
-      const skirting = col("#2b3d58");
-      const crown = col(shade(base, -0.25));
-      const ao = col(shade(base, -0.15));
+    // Concreto gris en bloques, con grietas, tuberías y una mancha de humedad.
+    const wallFn = (base, crackSet) => {
+      const block = col(base);
+      const blockLight = col(shade(base, 0.08));
+      const blockDark = col(shade(base, -0.12));
+      const mortar = col(shade(base, -0.35));
+      const crackC = col(shade(base, -0.5));
+      const ao = col(shade(base, -0.25));
       return (a, z) => {
         if (z < 0) return 0;
-        if (z < 3) return skirting;
-        if (z >= 69) return crown;
-        if (z >= 21 && z < 22) return rail;
-        if (z < 21) return a - Math.floor(a / 8) * 8 < 0.8 ? seam : panel;
-        if (a < 2) return ao;
-        return Math.floor(a) % 6 === 0 && Math.floor(z) % 6 === 0 ? dot : wall;
+        if (crackSet.has(`${Math.round(a)},${Math.round(z)}`)) return crackC;
+        const row = Math.floor(z / 5);
+        const off = row % 2 ? 5 : 0;
+        if (z - row * 5 < 0.7 || (a + off) - Math.floor((a + off) / 10) * 10 < 0.7) return mortar;
+        if (a < 2 || z < 2) return ao;
+        const tone = hash(Math.floor((a + off) / 10), row);
+        return tone > 0.7 ? blockLight : tone < 0.25 ? blockDark : block;
       };
     };
-    const lw = wallFn("#46628a");
-    const rw = wallFn("#5273a0");
-    const edge = col("#22324a");
-
-    // Pared izquierda (plano x = 0) y pared derecha (plano y = 0)
+    const lw = wallFn("#2c2c2c", this.leftCrack);
+    const rw = wallFn("#262626", this.rightCrack);
+    const edge = col("#161616");
+    const cap = col("#3a3a3a");
     fillX(b, 0, -4, 96, -6, 72, (X, y, z) => lw(y, z));
     fillY(b, 96, -4, 0, -6, 72, () => edge);
     fillTop(b, -4, -4, 0, 96, 72, () => cap);
@@ -1069,255 +1016,151 @@ export class Scene {
     fillX(b, 96, -4, 0, -6, 72, () => edge);
     fillTop(b, 0, -4, 96, 0, 72, () => cap);
 
-    // Cuadro grande con atardecer
-    fillX(b, 0, 54, 76, 28, 50, (X, y, z) => {
-      if (y < 55 || y >= 75 || z < 29 || z >= 49) return col("#2b2433");
-      if (Math.hypot((y - 69) * 0.8, z - 41) < 3) return col("#fff0b3");
-      const ridge = 33 + 6 * (1 - Math.abs(((y - 55) % 10) - 5) / 5);
-      if (z < ridge) return col(z < 32 ? "#5b2f45" : "#7a3b4a");
-      return col(z > 43 ? "#f6c27a" : z > 37 ? "#f0a06a" : "#e0705a");
+    // La pared vacía: un rectángulo pintado de blanco donde él "ve" cosas
+    fillY(b, 0, 30, 53, 18, 46, (x, Y, z, px, py) => {
+      if (x < 30.8 || x >= 52.2 || z < 18.8 || z >= 45.2) return col("#a39e93");
+      return hash(px, py) > 0.94 ? col("#c4bfb3") : col("#d6d1c5");
     });
-    // Noche estrellada
-    fillX(b, 0, 38, 52, 30, 44, (X, y, z) => {
-      if (y < 39 || y >= 51 || z < 31 || z >= 43) return col("#2b2433");
-      if (hash(Math.floor(y) * 3, Math.floor(z) * 5) > 0.9) return col("#ffe58a");
-      return col(z > 37 ? "#1f2a5c" : "#2d3d7a");
-    });
-    // Cuadrito con una hoja
-    fillX(b, 0, 41, 49, 48, 56, (X, y, z) => {
-      if (y < 42 || y >= 48 || z < 49 || z >= 55) return col("#e8dcc4");
-      return Math.abs(y - 45 - (z - 52) * 0.6) < 1.2 ? col("#4f9a5c") : col("#f6f0e2");
-    });
-
-    // Ventana con cortinas
-    fillY(b, 0, 20, 50, 26, 58, (x, Y, z, px, py) => this.windowFn(x, z, px, py));
-    const sway = Math.sin(this.t * 0.8) > 0.6 ? 1 : 0;
-    const curtain = (x0, x1) =>
-      fillY(b, 0, x0, x1, 23, 61, (x, Y, z) => {
-        if (z < 23 + ((Math.floor(x) + sway) % 2)) return 0;
-        return Math.floor(x) % 2 === 0 ? col("#c8706a") : col("#a95550");
-      });
-    curtain(16, 21);
-    curtain(49, 54);
-    fillY(b, 0, 14, 56, 60, 62, () => col("#6b4a33"));
-    box(b, 18, 0, 25, 34, 3, 1.5, M("#efe3cf"));
-    box(b, 22, 0.5, 26.5, 3, 2, 2.5, M("#c4683f"));
-    for (const [dx, dz] of [[0, 0], [1, 1], [2, 0], [1, -1]]) {
-      const [sx, sy] = proj(23 + dx * 0.5, 1.5, 30.5 + dz);
-      b.set(sx, sy, col(dz > 0 ? "#6cc07a" : "#4f9a5c"));
-    }
-
-    // Reloj con la hora real
-    const d = new Date();
-    const hA = (((d.getHours() % 12) + d.getMinutes() / 60) / 12) * Math.PI * 2;
-    const mA = (d.getMinutes() / 60) * Math.PI * 2;
-    fillY(b, 0, 64, 77, 45, 59, (x, Y, z) => {
-      const dx = x - 70.5;
-      const dz = z - 52;
-      const r = Math.hypot(dx, dz);
-      if (r > 5.6) return 0;
-      if (r > 4.6) return col("#2b2433");
-      for (const [a, len] of [[hA, 2.6], [mA, 3.8]]) {
-        const ux = Math.sin(a);
-        const uz = Math.cos(a);
-        const along = dx * ux + dz * uz;
-        if (along > -0.3 && along < len && Math.abs(dx * uz - dz * ux) < 0.55) return col("#2b2433");
-      }
-      return col("#f6efe0");
-    });
-    // Corcho con notitas
-    fillY(b, 0, 79, 91, 29, 40, (x, Y, z) => {
-      if (x < 80 || x >= 90 || z < 30 || z >= 39) return col("#7a4a33");
-      for (const [nx, nz, c] of [[81, 33, "#ffe58a"], [85, 35, "#8fd0ff"], [86, 30.5, "#ffb3c1"]]) {
-        if (x >= nx && x < nx + 3 && z >= nz && z < nz + 3) return col(c);
-      }
-      return col("#c9925e");
-    });
+    // Mancha de humedad
+    fillX(b, 0, 52, 64, 0, 12, (X, y, z) => (Math.hypot((y - 58) / 6, z / 12) < 1 ? col("#232323") : 0));
   }
 
-  drawFloor(b, day) {
-    const tones = ["#a8693f", "#9c6139", "#b07345"].map(col);
-    const seam = col("#74452a");
-    const rug = col("#b9473a");
-    const rugEdge = col("#e8a15c");
-    const rugIn = col("#d9695a");
+  drawFloor(b) {
+    const base = col("#333333");
+    const light = col("#383838");
+    const seam = col("#2a2a2a");
+    const stain = col("#2c2c2c");
     fillTop(b, 0, 0, 96, 96, 0, (x, y, z, px, py) => {
-      let c;
-      const rx = (x - 48) / 22;
-      const ry = (y - 60) / 15;
-      const rd = rx * rx + ry * ry;
-      if (rd < 1) {
-        c = rd > 0.78 ? rugEdge : rd > 0.42 && rd < 0.52 ? rugIn : rug;
-        if (rd < 0.2 && (Math.floor(x) + Math.floor(y)) % 4 === 0) c = rugIn;
-      } else {
-        const row = Math.floor(y / 5);
-        if (y - row * 5 < 0.7) c = seam;
-        else {
-          const off = hash(row) * 30;
-          const seg = Math.floor((x + off) / 26);
-          c = x + off - seg * 26 < 0.8 ? seam : tones[Math.floor(hash(row, seg) * 3)];
-          if (hash(px, py) > 0.96) c = tweak(c, -0.12);
-        }
-      }
-      // Luz de la ventana sobre el piso
-      if (day > 0 && y >= 3 && y < 46) {
-        const s = y * 0.55;
-        const edge = Math.min(x - (20 + s), 50 + s - x, y - 3, 46 - y);
-        if (edge > 0 && bayer(px, py) < clamp(edge / 5, 0, 1) * day * (1 - (y - 3) / 70)) c = tweak(c, 0.16);
-      }
-      if (x < 2.5 || y < 2.5) c = tweak(c, -0.22);
+      let c = hash(px, py) > 0.92 ? light : base;
+      if ((x % 32 < 0.6 && x > 1) || (y % 32 < 0.6 && y > 1)) c = seam;
+      if (Math.hypot((x - 66) / 7, (y - 34) / 4) < 1 || Math.hypot((x - 24) / 5, (y - 44) / 3) < 1) c = stain;
+      if (x < 2.5 || y < 2.5) c = tweak(c, -0.3);
       return c;
     });
-    fillX(b, 96, 0, 96, -6, 0, (X, y, z) => (z > -1 ? col("#8a5634") : col("#5a361f")));
-    fillY(b, 96, 0, 96, -6, 0, (x, Y, z) => (z > -1 ? col("#9a6a45") : col("#6e4328")));
+    fillX(b, 96, 0, 96, -6, 0, () => col("#202020"));
+    fillY(b, 96, 0, 96, -6, 0, () => col("#262626"));
+
+    // Hojas en el piso: una con un dibujo de palitos y un sol, otra arrugada
+    fillTop(b, 22, 70, 34, 79, 0.2, (x, y) => {
+      const sx = x - 22;
+      const sy = y - 70;
+      if (Math.hypot(sx - 9, sy - 2.5) < 1.6) return col("#ffd84a");
+      if ((Math.abs(sx - 4) < 0.5 && sy > 3 && sy < 7) || (Math.abs(sy - 5) < 0.5 && sx > 2.5 && sx < 5.5)) return col("#d9483b");
+      if (Math.abs(sx - 7) < 0.5 && sy > 4 && sy < 7.5) return col("#3b82e0");
+      return col("#e9e4d6");
+    });
+    fillTop(b, 70, 78, 80, 86, 0.2, (x, y, z, px, py) => (hash(px, py) > 0.8 ? col("#bdb8ab") : col("#dcd7c9")));
+    // crayones tirados
+    for (const [x, y, c, along] of this.crayons) box(b, x, y, 0, along ? 1 : 3, along ? 3 : 1, 1, M(c));
+    // la hoja donde dibuja (si está dibujando)
+    if (this.ch.spot === "drawing" && this.ch.arrived) {
+      fillTop(b, 22, 60, 30, 67, 0.2, (x, y, z, px, py) => (hash(px * 3, py) > 0.85 ? col(["#e0483b", "#3b82e0", "#47b35b"][px % 3]) : col("#eeeadf")));
+    }
+  }
+
+  // La cadena, tirada en el piso desde el radiador hasta su tobillo, con holgura.
+  drawChain(b) {
+    if (!this.ankle) return;
+    const [ax, ay] = proj(CHAIN_ANCHOR.x, CHAIN_ANCHOR.y, CHAIN_ANCHOR.z);
+    const [fx, fy] = proj(CHAIN_ANCHOR.x, CHAIN_ANCHOR.y + 3, 0);
+    const ch = this.ch;
+    const end = { x: ch.x - 1.5, y: ch.y + 1 };
+    const pts = [[ax, ay], [fx, fy]];
+    const n = 24;
+    const dx = end.x - CHAIN_ANCHOR.x;
+    const dy = end.y - (CHAIN_ANCHOR.y + 3);
+    const len = Math.hypot(dx, dy) || 1;
+    const slack = clamp(14 - len * 0.08, 3, 12);
+    for (let i = 1; i <= n; i++) {
+      const k = i / n;
+      const off = Math.sin(Math.PI * k) * slack;
+      pts.push(proj(CHAIN_ANCHOR.x + dx * k + (-dy / len) * off, CHAIN_ANCHOR.y + 3 + dy * k + (dx / len) * off, 0));
+    }
+    pts.push([this.ankle.x, this.ankle.y]);
+    const c1 = col("#7d8590");
+    const c2 = col("#4d535b");
+    let step = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i];
+      const [x1, y1] = pts[i + 1];
+      const m = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+      for (let k = 0; k < m; k++) b.set(lerp(x0, x1, k / m), lerp(y0, y1, k / m), step++ % 3 === 2 ? c2 : c1);
+    }
   }
 
   furnitureItems() {
-    const night = 1 - this.daylight();
-    const atDesk = this.ch.seat === SPOTS.desk && this.ch.sitT > 0.5;
     const items = [];
     const add = (depth, draw) => items.push({ depth, draw });
+    const iron = M("#4a4f55");
+    const pipe = M("#5c636b", { rim: "#8a929b" });
 
-    // Planta en la esquina
-    add(17, (b) => {
-      box(b, 4, 4, 0, 9, 9, 10, M("#c4683f"));
-      box(b, 3.5, 3.5, 10, 10, 10, 1.5, M("#d47a50"));
-      const [cx, cy] = proj(8.5, 8.5, 12);
-      const leaves = [[-8, -6], [7, -8], [0, -16], [-10, -1], [9, -2], [3, -5], [-4, -12], [5, -14], [-2, -3]];
-      const off = leaves.map((_, i) => (Math.sin(this.t * 1.2 + i) > 0.7 ? 1 : 0));
-      leaves.forEach(([dx, dy], i) => ellipse(b, cx + dx + off[i], cy + dy, 4.6, 2.9, col("#24402c")));
-      leaves.forEach(([dx, dy], i) => {
-        ellipse(b, cx + dx + off[i], cy + dy, 3.8, 2.1, col(i % 2 ? "#4f9a5c" : "#3d7d4a"));
-        b.set(cx + dx + off[i] - 1, cy + dy - 1, col("#78c27f"));
+    // Tuberías en la pared izquierda y arriba en la derecha
+    add(2, (b) => {
+      box(b, 0, 40, 58, 3, 52, 3, pipe);
+      box(b, 0, 74, 0, 3, 3, 58, pipe);
+      box(b, 0, 84, 0, 2.5, 2.5, 72, pipe);
+      box(b, 0, 73.5, 56, 4, 4, 2, M("#454b52"));
+      box(b, 0, 73.5, 20, 4, 4, 1.5, M("#454b52"));
+      box(b, 6, 0, 64, 86, 3, 3, pipe);
+      box(b, 88, 0, 0, 2.5, 2.5, 64, pipe);
+    });
+
+    // Su rincón de tesoros: una piedrita, un tornillo y un crayón roto, en fila
+    add(14, (b) => {
+      const [sx, sy] = proj(7, 9, 1);
+      ellipse(b, sx, sy, 2.4, 1.6, col("#1c1c1c"));
+      ellipse(b, sx, sy, 1.8, 1.1, col("#8d8a83"));
+      b.set(sx - 1, sy - 1, col("#b5b1a8"));
+      box(b, 10.5, 8, 0, 2.5, 0.8, 0.8, M("#8a5a3b"));
+      box(b, 14.5, 8, 0, 1.5, 0.8, 0.8, M("#d9483b"));
+      box(b, 16.5, 8.2, 0, 1, 0.8, 0.8, M("#d9483b"));
+    });
+
+    // Radiador viejo de hierro (ahí está enganchada la cadena)
+    add(40, (b) => {
+      box(b, 65, 1, 0, 2, 2, 3, iron);
+      box(b, 82, 1, 0, 2, 2, 3, iron);
+      box(b, 64, 0, 3, 21, 5, 20, {
+        ...iron,
+        leftFn: (x, Y, z) => (x - Math.floor(x / 3) * 3 < 1 ? col("#2f3338") : z > 22 ? col("#5d6369") : col("#4a4f55")),
+        topFn: (x) => (x - Math.floor(x / 3) * 3 < 1 ? col("#3b4045") : col("#666c73")),
       });
+      box(b, 84, 1, 18, 4, 2, 2, pipe);
     });
 
-    // Estantería con libros
-    add(32, (b) => {
-      const wood = M("#7a4a33");
-      const back = col("#3d2419");
-      const board = col("#9a6243");
-      box(b, 0, 14, 0, 10, 22, 46, {
-        ...wood,
-        rightFn: (X, y, z) => {
-          if (y < 15 || y >= 35) return col(wood.right);
-          if (z < 2 || (z >= 15 && z < 16.5) || (z >= 29 && z < 30.5) || z >= 44) return board;
-          const levels = [2, 16.5, 30.5];
-          for (let i = 0; i < 3; i++) {
-            const base = levels[i];
-            if (z >= base && z < base + 13) {
-              for (const [a, bb, h, c] of this.books[i]) {
-                if (y + 8 >= a && y + 8 < bb && z < base + h) return z > base + h - 1 ? tweak(c, 0.25) : c;
-              }
-              return back;
-            }
-          }
-          return back;
-        },
-      });
-      box(b, 1, 26, 46, 8, 8, 5, M("#c9a46a"));
-      const [gx, gy] = proj(5, 19, 49);
-      ellipse(b, gx, gy, 3, 3, col("#24181c"));
-      ellipse(b, gx, gy, 2.2, 2.2, col("#5aa4d6"));
-      b.set(gx - 1, gy, col("#6cc07a"));
-      b.set(gx, gy + 1, col("#6cc07a"));
-    });
-
-    // Escritorio con laptop, libros y taza
-    add(60, (b) => {
-      const wood = M("#8a5a3b");
-      box(b, 56, 0, 0, 2, 2, 14, wood);
-      box(b, 56, 13, 0, 2, 2, 14, wood);
-      box(b, 76, 0, 0, 12, 15, 14, {
-        ...M("#7c5034"),
-        leftFn: (x, Y, z) => (z > 7 && z < 8 ? col("#5a3825") : Math.abs(x - 82) < 1 && Math.abs(z - 10.5) < 0.6 ? col("#d9a066") : col("#7c5034")),
-      });
-      box(b, 55, 0, 14, 34, 16, 3, wood);
-      box(b, 57, 4, 17, 5, 7, 2, M("#5b7bd5"));
-      box(b, 57.5, 4.5, 19, 4, 6, 2, M("#e9b44c"));
-      box(b, 63, 4, 17, 12, 8, 1, M("#b8bcc8"));
-      box(b, 63, 2, 18, 12, 1.5, 10, {
-        ...M("#b8bcc8"),
-        leftFn: (x, Y, z) => {
-          if (x < 64 || x >= 74 || z < 19 || z >= 27) return col("#8d92a0");
-          const row = Math.floor(27 - z);
-          const scroll = atDesk ? Math.floor(this.t * 3) : 0;
-          const len = 2 + Math.floor(hash(row + scroll, 3) * 7);
-          const indent = Math.floor(hash(row + scroll, 9) * 3);
-          if (row % 2 === 1 && x >= 65 + indent && x < 65 + indent + len) {
-            return col(["#e9b44c", "#7fd1a6", "#ff8a7a", "#9fc3ff"][(row + scroll) % 4]);
-          }
-          return col(atDesk || night < 0.5 ? "#26324d" : "#1c2438");
-        },
-      });
-      box(b, 80, 6, 17, 3, 3, 4, {
-        ...M("#f2efe8"),
-        leftFn: (x, Y, z) => (z >= 18.5 && z < 19.5 ? col("#d97757") : col("#f2efe8")),
-      });
-      const [hx, hy] = proj(83, 8, 19.5);
-      b.set(hx, hy, col("#c9c4bb"));
-      b.set(hx + 1, hy, col("#c9c4bb"));
-    });
-
-    // Silla: el asiento va antes del personaje y el respaldo después
-    add(80, (b) => {
-      box(b, 66, 18, 0, 8, 8, 1.5, M("#2a2d3a"));
-      box(b, 69, 21, 1.5, 2, 2, 6.5, M("#2a2d3a"));
-      box(b, 65, 17, 8, 10, 10, 2, M("#3b3f52"));
-    });
-    add(100, (b) => box(b, 66, 26, 10, 8, 2, 10, M("#4a5070")));
-
-    // Sofá
-    const sofa = M("#4f8a7b");
-    add(54, (b) => {
-      box(b, 0, 50, 8, 5, 34, 13, M("#467d70"));
-      box(b, 0, 50, 0, 17, 4, 13, sofa);
-    });
-    add(58, (b) =>
-      box(b, 0, 54, 0, 17, 26, 8, {
-        ...sofa,
-        topFn: (x, y) => (Math.abs(y - 67) < 0.6 ? col("#3f7366") : y >= 79 || x >= 16 ? col(shade(sofa.top, 0.2)) : col(sofa.top)),
-      }),
-    );
-    add(84, (b) => box(b, 4, 73, 8, 3, 6, 7, M("#e9b44c")));
-    add(88, (b) => box(b, 0, 80, 0, 17, 4, 13, sofa));
-
-    // Cama con almohadas y cobija
-    add(118, (b) => {
-      const wood = M("#7a4a33");
-      box(b, 62, 38, 0, 32, 24, 4, wood);
-      box(b, 92, 38, 0, 2, 24, 9, M("#8a5a3b"));
-      box(b, 63, 39, 4, 29, 22, 4, {
-        ...M("#e8e2d6"),
-        topFn: (x, y) => (x <= 64 || y >= 60 ? col("#cfc8ba") : col("#f2efe8")),
-      });
-      box(b, 85, 51, 8, 6, 9, 2, M("#ffffff"));
-      box(b, 85, 40, 8, 6, 9, 2, M("#ffffff"));
-    });
-    add(136, (b) =>
-      box(b, 63, 39, 8, 13, 22, 1.5, {
-        ...M("#5b7bd5"),
-        topFn: (x, y) => (Math.floor((x + y) / 3) % 2 ? col("#6a8be3") : col("#5b7bd5")),
-      }),
-    );
-
-    // Lámpara de pie
-    add(94, (b) => {
-      box(b, 3, 87, 0, 6, 6, 1.5, M("#2d2a33"));
-      box(b, 5.5, 89.5, 1.5, 1, 1, 42, M("#3a3644"));
-      box(b, 1, 85, 43, 10, 10, 9, night > 0.3 ? M("#ffe6a0", { right: "#f5c86e" }) : M("#efdcb4"));
-    });
-
-    // Mesita baja con té y un cojín
-    add(160, (b) => {
-      const wood = M("#9a6a45");
-      for (const [x, y] of [[75, 73], [89, 73], [75, 83], [89, 83]]) box(b, x, y, 0, 2, 2, 5, wood);
-      box(b, 74, 72, 5, 18, 14, 2, wood);
-      box(b, 78, 76, 7, 6, 5, 1, M("#d97757"));
-      box(b, 85, 77, 7, 3, 3, 3, M("#f2efe8"));
-      box(b, 77, 88, 0, 12, 6, 3, M("#a65c84"));
+    // Balde volteado frente a la pared vacía
+    add(SPOTS.bucket.x + SPOTS.bucket.y - 2, (b) => {
+      const [cx, cy] = proj(SPOTS.bucket.x, SPOTS.bucket.y, 0);
+      for (let k = 0; k <= 7; k++) {
+        const r = 6.2 - k * 0.22;
+        ellipse(b, cx, cy - k, r + 0.8, r * 0.5 + 0.6, col("#1c1c1c"));
+      }
+      for (let k = 0; k <= 7; k++) {
+        const r = 6.2 - k * 0.22;
+        for (let x = -Math.ceil(r); x <= Math.ceil(r); x++) {
+          const tone = x > r * 0.35 ? "#6d737a" : x < -r * 0.5 ? "#9da3aa" : "#868c93";
+          b.set(cx + x, cy - k, col(tone));
+        }
+      }
+      ellipse(b, cx, cy - 7, 4.8, 2.3, col("#a7adb3"));
+      ellipse(b, cx, cy - 7, 3.6, 1.6, col("#959ba1"));
     });
     return items;
+  }
+
+  drawRoach(b) {
+    const r = this.roach;
+    const [x, y] = proj(r.x, r.y, 0);
+    const legs = Math.floor(r.frame) % 2;
+    const body = col("#4a2a1a");
+    const hi = col("#7a4a2c");
+    const X = Math.round(x);
+    const Y = Math.round(y);
+    for (let i = -2; i <= 2; i++) b.set(X + i, Y - 1, body), b.set(X + i, Y - 2, i === 0 ? hi : body);
+    b.set(X - 1, Y - 3, body), b.set(X, Y - 3, body), b.set(X + 1, Y - 3, body);
+    for (const i of [-2, 0, 2]) b.set(X + i + (legs ? 1 : 0), Y, col("#2a1a10"));
+    b.set(X + 3 * r.dir, Y - 2, body);
+    b.set(X + 4 * r.dir, Y - 3, col("#2a1a10")), b.set(X + 5 * r.dir, Y - 4, col("#2a1a10"));
   }
 
   drawCharacter(b) {
@@ -1327,10 +1170,9 @@ export class Scene {
     const z = ch.seat ? ch.seat.z * ease(ch.sitT) : 0;
     const speaking = this.speech.shown < this.speech.full.length;
     const mood = this.thinking ? "thinking" : this.mood;
-    let arm = "none";
     const act = this.mode === "life" && ch.arrived ? ACTIVITIES[this.activity] : null;
-    if (seat === SPOTS.desk) arm = "type";
-    else if (act?.arm && act.spot === ch.spot && (!seat || ch.sitT > 0.9)) arm = act.arm;
+    let arm = "none";
+    if (act?.arm && act.spot === ch.spot) arm = act.arm;
     else if (!seat && ch.arrived && this.mode === "attend") {
       if (t < this.wavingUntil) arm = "wave";
       else if (mood === "thinking") arm = "chin";
@@ -1339,133 +1181,80 @@ export class Scene {
     let mouth = 0;
     if (speaking) {
       const c = this.speech.full[Math.floor(this.speech.shown)] || " ";
-      mouth = /[\p{L}\p{N}]/u.test(c) && Math.sin(t * 17) > -0.2 ? 1 : 0;
+      mouth = /[\p{L}\p{N}]/u.test(c) && Math.sin(t * 15) > -0.2 ? 1 : 0;
     }
-    let [fx, fy] = proj(ch.x, ch.y, z);
-    if (arm === "jacks" && Math.sin(t * 5) > 0) fy -= 1; // saltito al hacer ejercicio
-
-    // En la cama: solo la cabeza sobre la almohada y el cuerpo tapado hasta el cuello, a lo largo de la cama.
-    if (seat?.bed) return this.drawSleeper(b, act);
+    const [fx, fy] = proj(ch.x, ch.y, z);
+    const asleep = Boolean(act?.sleep);
 
     let sprite;
     let mirror = false;
-    if (seat && seat.pose === "lie") {
-      sprite = rotateCCW(buildSprite({ mood: "happy", blink: Boolean(act?.sleep) || this.daylight() < 0.5, t }));
-      mirror = true;
+    if (seat?.pose === "prone") {
+      sprite = buildProne({ blink: ch.blink > 0, t });
     } else {
+      const pose = seat ? seat.pose : ch.moving ? "walk" : "stand";
       sprite = buildSprite({
         view: seat ? seat.view : ch.view,
-        pose: seat ? "sit" : ch.moving ? "walk" : "stand",
+        pose,
         frame: ch.frame,
-        mood,
-        blink: ch.blink > 0,
+        mood: asleep || act?.spot === "corner" ? "sad" : mood,
+        blink: asleep || ch.blink > 0,
         mouth,
         arm,
         look: ch.moving ? 1 : ch.look,
         t,
-        sip: arm === "cup" && this.sipping(),
       });
-      mirror = !seat && ch.mirror;
+      mirror = ch.mirror;
     }
-    if (!seat) {
-      const [sx, sy] = proj(ch.x, ch.y, 0);
-      for (let y = -2; y <= 2; y++) {
-        for (let x = -6; x <= 6; x++) if ((x / 6.5) ** 2 + (y / 2.4) ** 2 <= 1) b.dim(sx + x, sy + y, 0.25);
-      }
-    }
-    blit(b, sprite, fx, fy, mirror);
-    this.head = { x: Math.round(fx), y: Math.round(fy) - sprite.ay + 3, foot: Math.round(fy) };
-    // Dónde está el pico de la regadera (para que el agua salga de ahí)
-    if (arm === "can") {
-      const SPOUT = { x: 22, y: 16 }; // en la grilla del sprite
-      const x0 = Math.round(fx) - (mirror ? sprite.w - 1 - sprite.ax : sprite.ax);
-      this.spout = { x: x0 + (mirror ? sprite.w - 1 - SPOUT.x : SPOUT.x), y: Math.round(fy) - sprite.ay + SPOUT.y, dir: mirror ? -1 : 1 };
-    } else this.spout = null;
+    // sombra
+    const [sx, sy] = proj(ch.x, ch.y, 0);
+    for (let y = -2; y <= 2; y++) for (let x = -6; x <= 6; x++) if ((x / 6.5) ** 2 + (y / 2.4) ** 2 <= 1) b.dim(sx + x, sy + y, 0.3);
+    // un poquito de cabeza ladeada al escuchar los tubos
+    const tilt = arm === "ear" ? -1 : 0;
+    blit(b, sprite, fx + tilt, fy, mirror);
+    const x0 = Math.round(fx + tilt) - (mirror ? sprite.w - 1 - sprite.ax : sprite.ax);
+    const y0 = Math.round(fy) - sprite.ay;
+    this.ankle = { x: x0 + (mirror ? sprite.w - 1 - sprite.ankle.x : sprite.ankle.x), y: y0 + sprite.ankle.y };
+    this.head = { x: Math.round(fx), y: y0 + 2, foot: Math.round(fy) };
   }
 
-  drawSleeper(b, act) {
-    const t = this.t;
-    const asleep = Boolean(act?.sleep) || this.daylight() < 0.5;
-    // Cabeza sola (sin cuerpo), acostada con la coronilla hacia la cabecera.
-    const full = buildSprite({ mood: asleep ? "neutral" : "happy", blink: asleep, t });
-    const rows = 19;
-    const head = { g: full.g.slice(0, full.w * rows), w: full.w, h: rows, ax: 0, ay: 0 };
-    const rot = rotateCCW(head);
-    rot.ax = Math.floor(rot.w / 2);
-    rot.ay = Math.floor(rot.h / 2);
-    const HEAD_X = 87.5;
-    const NECK_X = 82;
-    box(b, 83, 43.5, 8, 7, 13, 2, M("#ffffff")); // almohada
-    const [hx, hy] = proj(HEAD_X, 50, 11.5);
-    blit(b, rot, hx, hy, true);
-    // Cuerpo bajo la cobija: un bulto a lo largo de la cama, con el borde de la sábana en el cuello.
-    const breathe = Math.sin(t * 1.6) > 0.4 ? 0.5 : 0;
-    const blanket = M("#5b7bd5");
-    box(b, 64, 42, 8, NECK_X - 64, 16, 3 + breathe, {
-      ...blanket,
-      topFn: (x, y) => (Math.floor((x + y) / 3) % 2 ? col("#6a8be3") : col("#5b7bd5")),
-    });
-    box(b, NECK_X - 2.5, 42, 8, 2.5, 16, 3.3 + breathe, M("#f2efe8")); // doblez de la sábana
-    this.head = { x: Math.round(hx), y: Math.round(hy) - 9, foot: Math.round(hy) + 6 };
-    this.spout = null;
-  }
-
-  applyLight(b, day) {
-    const night = 1 - day;
-    if (night < 0.02) return;
-    const tr = lerp(1, 0.42, night);
-    const tg = lerp(1, 0.47, night);
-    const tb = lerp(1, 0.78, night);
-    const glows = [];
-    const [lx, ly] = proj(6, 90, 46);
-    glows.push({ x: lx, y: ly, r: 78, c: [255, 186, 105], k: 0.65 * night });
-    if (this.ch.seat === SPOTS.desk && this.ch.sitT > 0.5) {
-      const [sx, sy] = proj(69, 4, 23);
-      glows.push({ x: sx, y: sy, r: 32, c: [110, 160, 255], k: 0.6 * night });
-    }
+  // La única luz: la bombilla pelada. Sin energía, se apaga.
+  applyLight(b) {
+    const on = !this.offDuty;
+    const dark = on ? 0.48 : 0.84;
+    const [lx, ly] = proj(BULB.x, BULB.y, BULB.z);
+    const flicker = on && Math.sin(this.t * 23) > 0.97 ? 0.85 : 1;
     const d = b.d;
     for (let y = 0; y < b.h; y++) {
       for (let x = 0; x < b.w; x++) {
         const i = y * b.w + x;
         const v = d[i];
         if (v === BG) continue;
-        let r = (v & 255) * tr;
-        let g = ((v >>> 8) & 255) * tg;
-        let bl = ((v >>> 16) & 255) * tb;
-        for (const L of glows) {
-          const dist = Math.hypot(x - L.x, (y - L.y) * 1.3);
-          if (dist >= L.r) continue;
-          // Luz en escalones con tramado, como en el pixel art clásico
-          const f = Math.floor((1 - dist / L.r) ** 2 * L.k * 5 + bayer(x, y)) / 5;
-          r += L.c[0] * f * 0.6;
-          g += L.c[1] * f * 0.6;
-          bl += L.c[2] * f * 0.6;
+        let r = (v & 255) * (1 - dark);
+        let g = ((v >>> 8) & 255) * (1 - dark);
+        let bl = ((v >>> 16) & 255) * (1 - dark * 0.9);
+        if (on) {
+          const dist = Math.hypot(x - lx, (y - ly - 26) * 0.9);
+          if (dist < 96) {
+            const f = (Math.floor((1 - dist / 96) ** 1.6 * 6 + bayer(x, y)) / 6) * flicker;
+            r += (v & 255) * f * 1.1 + 40 * f;
+            g += ((v >>> 8) & 255) * f * 1.0 + 30 * f;
+            bl += ((v >>> 16) & 255) * f * 0.6 + 8 * f;
+          }
         }
         d[i] = (0xff000000 | (Math.min(255, bl) << 16) | (Math.min(255, g) << 8) | Math.min(255, r)) >>> 0;
       }
     }
   }
 
-  drawStringLights(b, day) {
-    const wire = col("#2b2433");
-    const colors = ["#ffcf6b", "#ff8f8f", "#9fd3ff", "#b8f0a0"].map(col);
-    const on = day < 0.7;
-    const sag = (a) => 67 - Math.abs(Math.sin((a / 24) * Math.PI)) * 3;
-    for (let a = 2; a < 94; a += 0.5) {
-      const [x1, y1] = proj(0.2, a, sag(a));
-      const [x2, y2] = proj(a, 0.2, sag(a));
-      b.set(x1, y1, wire);
-      b.set(x2, y2, wire);
-    }
-    let i = 0;
-    for (let a = 6; a < 94; a += 8, i++) {
-      const lit = on && Math.sin(this.t * 2 + i) > -0.4;
-      const c = colors[i % 4];
-      for (const [x, y] of [proj(0.2, a, sag(a) - 1.5), proj(a, 0.2, sag(a) - 1.5)]) {
-        b.set(x, y, lit ? c : tweak(c, -0.35));
-        b.set(x, y + 1, lit ? tweak(c, 0.4) : tweak(c, -0.35));
-      }
-    }
+  drawBulb(b) {
+    const [cx, cy] = proj(BULB.x, BULB.y, 72);
+    const [bx, by] = proj(BULB.x, BULB.y, BULB.z);
+    for (let y = cy; y < by - 2; y++) b.set(bx, y, col("#151515"));
+    const on = !this.offDuty;
+    ellipse(b, bx, by, 2.6, 3, col("#151515"));
+    ellipse(b, bx, by, 1.8, 2.2, col(on ? "#fff3b0" : "#5a5a52"));
+    if (on) b.set(bx - 1, by - 1, col("#ffffff"));
+    b.set(bx, by - 3, col("#6b6b6b"));
   }
 
   drawParticles(b) {
@@ -1473,15 +1262,12 @@ export class Scene {
       const k = p.life / p.max;
       const wob = Math.round(Math.sin(p.life * 5 + p.seed) * 1.5);
       if (p.type === "heart") glyph(b, "heart", p.x + wob - 2, p.y, col("#ff6b8a"), k < 0.7 ? col("#ffffff") : 0);
-      else if (p.type === "note") glyph(b, "note", p.x + wob, p.y, col(k < 0.6 ? "#9fc3ff" : "#5b7bd5"));
-      else if (p.type === "z") glyph(b, "z", p.x + wob, p.y, col("#e6e9ff"));
-      else if (p.type === "spark") glyph(b, "spark", p.x - 1, p.y, col("#ffd36b"));
-      else if (p.type === "steam") {
-        if (k < 0.8 && bayer(Math.round(p.x), Math.round(p.y)) < 1 - k) b.set(p.x + wob * 0.5, p.y, col("#e8eef5"));
-      } else if (p.type === "drop") {
-        b.set(p.x, p.y, col("#8fd0ff"));
+      else if (p.type === "z") glyph(b, "z", p.x + wob, p.y, col("#cfd6e6"));
+      else if (p.type === "spark") b.set(p.x, p.y, col(["#e0483b", "#3b82e0", "#ffd84a"][Math.floor(p.seed) % 3]));
+      else if (p.type === "sound") {
+        if (k < 0.8) b.set(p.x, p.y, col("#9fc3ff")), b.set(p.x + 1, p.y - 1, col("#9fc3ff")), b.set(p.x + 1, p.y + 1, col("#9fc3ff"));
       } else if (p.type === "dust") {
-        if (Math.sin(k * Math.PI) > 0.3 && this.daylight() > 0.4) b.set(p.x, p.y, col("#fff3c4"));
+        if (Math.sin(k * Math.PI) > 0.3) b.set(p.x, p.y, col("#fff1b8"));
       }
     }
   }
@@ -1490,25 +1276,32 @@ export class Scene {
     const e = this.emote;
     if (!e || this.t > e.until) return;
     const pop = this.t - e.start < 0.15 ? 2 : 0;
-    glyph(b, e.name, this.head.x + 9, this.head.y - 10 - pop, e.color, col("#ffffff"));
+    glyph(b, e.name, this.head.x + 11, this.head.y - 8 - pop, e.color, col("#ffffff"));
   }
 
+  // Burbujas de pensamiento: cuando piensa una respuesta, puntitos; mirando la pared, lo que imagina.
   drawThought(b) {
-    if (!this.thinking || !this.ch.arrived) return;
+    const imagining = this.mode === "life" && this.ch.arrived && this.activity === "wall";
+    if (!(this.thinking && this.ch.arrived) && !imagining) return;
     const x = this.head.x + 10;
-    const y = this.head.y - 6;
+    const y = this.head.y - 4;
     const o = col("#24181c");
     const w = col("#ffffff");
     ellipse(b, x, y + 2, 1.8, 1.8, o);
     ellipse(b, x, y + 2, 1, 1, w);
     ellipse(b, x + 4, y - 2, 2.6, 2.6, o);
     ellipse(b, x + 4, y - 2, 1.8, 1.8, w);
-    ellipse(b, x + 14, y - 10, 10, 6, o);
-    ellipse(b, x + 14, y - 10, 9, 5, w);
+    ellipse(b, x + 14, y - 11, 10, 7, o);
+    ellipse(b, x + 14, y - 11, 9, 6, w);
+    if (imagining && !this.thinking) {
+      const rows = IDEAS[this.idea];
+      glyphRows(b, rows, x + 14 - Math.floor(rows[0].length / 2), y - 11 - Math.floor(rows.length / 2), col(IDEA_COLORS[this.idea]));
+      return;
+    }
     for (let i = 0; i < 3; i++) {
       const c = col(Math.sin(this.t * 5 - i * 0.9) > 0 ? "#24181c" : "#b9b2ad");
-      b.set(x + 10 + i * 4, y - 10, c);
-      b.set(x + 11 + i * 4, y - 10, c);
+      b.set(x + 10 + i * 4, y - 11, c);
+      b.set(x + 11 + i * 4, y - 11, c);
     }
   }
 
@@ -1546,14 +1339,12 @@ export class Scene {
     const by = Math.round(Math.max(4 * dpr, ay - bh - px * 4));
     const ink = "#24181c";
     const paper = "#fffaf1";
-    // Borde con esquinas recortadas, estilo pixel
     ctx.fillStyle = ink;
     ctx.fillRect(bx + px, by, bw - 2 * px, bh);
     ctx.fillRect(bx, by + px, bw, bh - 2 * px);
     ctx.fillStyle = paper;
     ctx.fillRect(bx + 2 * px, by + px, bw - 4 * px, bh - 2 * px);
     ctx.fillRect(bx + px, by + 2 * px, bw - 2 * px, bh - 4 * px);
-    // Colita en escalera
     const tx = Math.round(clamp(ax, bx + 4 * px, bx + bw - 6 * px));
     for (let i = 0; i < 3; i++) {
       ctx.fillStyle = ink;
@@ -1568,4 +1359,124 @@ export class Scene {
     ctx.textAlign = "left";
     shown.forEach((l, i) => ctx.fillText(l, bx + pad, by + pad * 0.75 + i * lh));
   }
+}
+
+function glyphRows(b, rows, x, y, c) {
+  rows.forEach((r, j) => [...r].forEach((ch, i) => ch === "x" && b.set(x + i, y + j, c)));
+}
+
+// ---------- Dibujos con crayones que te regala ----------
+// Genera en un canvas un dibujo infantil en una hoja arrugada. tipo: nosotros | familia | cucaracha | afuera
+export function makeDrawing(kind = "nosotros") {
+  const W = 360;
+  const H = 270;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d");
+  let seed = Math.floor(Math.random() * 1e6) + 7;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  // hoja arrugada
+  g.fillStyle = "#f2eee2";
+  g.beginPath();
+  g.moveTo(8 + rnd() * 6, 10);
+  g.lineTo(W - 10, 6 + rnd() * 8);
+  g.lineTo(W - 6 - rnd() * 6, H - 12);
+  g.lineTo(10, H - 6 - rnd() * 8);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = "rgba(120,110,90,0.25)";
+  g.lineWidth = 1.5;
+  for (let i = 0; i < 7; i++) {
+    g.beginPath();
+    g.moveTo(rnd() * W, rnd() * H);
+    for (let k = 0; k < 3; k++) g.lineTo(rnd() * W, rnd() * H);
+    g.stroke();
+  }
+  // trazo de crayón: líneas temblorosas y gruesas
+  const crayon = (color, pts, width = 5, fill = false) => {
+    g.strokeStyle = color;
+    g.fillStyle = color;
+    g.lineWidth = width;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    for (let pass = 0; pass < 2; pass++) {
+      g.globalAlpha = pass ? 0.55 : 0.9;
+      g.beginPath();
+      pts.forEach(([x, y], i) => {
+        const jx = x + (rnd() - 0.5) * 3;
+        const jy = y + (rnd() - 0.5) * 3;
+        if (i) g.lineTo(jx, jy);
+        else g.moveTo(jx, jy);
+      });
+      if (fill) g.fill();
+      else g.stroke();
+    }
+    g.globalAlpha = 1;
+  };
+  const circle = (cx, cy, r, n = 14) => Array.from({ length: n + 1 }, (_, i) => [cx + Math.cos((i / n) * Math.PI * 2) * r, cy + Math.sin((i / n) * Math.PI * 2) * r]);
+  const sun = (x, y) => {
+    crayon("#f2c230", circle(x, y, 20), 4, true);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      crayon("#f2a830", [[x + Math.cos(a) * 26, y + Math.sin(a) * 26], [x + Math.cos(a) * 38, y + Math.sin(a) * 38]], 4);
+    }
+  };
+  const stick = (x, y, h, color, head = "#d9483b") => {
+    crayon(head, circle(x, y - h, h * 0.22), 4);
+    crayon(color, [[x, y - h * 0.78], [x, y - h * 0.3]], 5);
+    crayon(color, [[x - h * 0.28, y - h * 0.62], [x + h * 0.28, y - h * 0.62]], 4);
+    crayon(color, [[x - h * 0.2, y], [x, y - h * 0.3], [x + h * 0.2, y]], 4);
+  };
+  const goblin = (x, y) => {
+    crayon("#6f9a45", circle(x, y - 70, 24), 5, true);
+    crayon("#6f9a45", [[x - 22, y - 74], [x - 48, y - 84], [x - 24, y - 64]], 4, true);
+    crayon("#6f9a45", [[x + 22, y - 74], [x + 48, y - 84], [x + 24, y - 64]], 4, true);
+    crayon("#1a1a1a", circle(x - 9, y - 72, 4), 4, true);
+    crayon("#1a1a1a", circle(x + 9, y - 72, 4), 4, true);
+    crayon("#6f9a45", [[x, y - 46], [x, y - 18]], 6);
+    crayon("#8b8b82", [[x - 8, y - 22], [x + 8, y - 22]], 6);
+    crayon("#6f9a45", [[x - 8, y], [x, y - 18], [x + 8, y]], 5);
+  };
+  const grass = () => crayon("#47a04f", Array.from({ length: 24 }, (_, i) => [14 + i * 14, H - 26 - (i % 2) * 8]), 4);
+
+  if (kind === "nosotros") {
+    sun(W - 70, 60);
+    grass();
+    goblin(140, H - 40);
+    stick(220, H - 40, 110, "#3b62c8", "#c98a6a");
+    crayon("#e05a7a", [[156, H - 86], [200, H - 88]], 4); // de la mano
+    crayon("#e05a7a", [[178, 40], [170, 32], [178, 26], [186, 32], [178, 40]], 4); // corazón
+  } else if (kind === "familia") {
+    sun(60, 54);
+    grass();
+    crayon("#c98a4a", [[240, H - 40], [240, H - 120], [300, H - 120], [300, H - 40]], 5);
+    crayon("#d9483b", [[230, H - 118], [270, H - 160], [310, H - 118]], 5);
+    stick(70, H - 40, 110, "#3b62c8");
+    stick(120, H - 40, 100, "#a35bd1");
+    goblin(175, H - 40);
+  } else if (kind === "cucaracha") {
+    crayon("#5a3420", circle(W / 2, H / 2 + 10, 60), 6, true);
+    crayon("#7a4a2c", circle(W / 2, H / 2 - 54, 24), 6, true);
+    for (const s of [-1, 1]) for (const k of [-30, 0, 30]) crayon("#3a2214", [[W / 2 + s * 56, H / 2 + 10 + k], [W / 2 + s * 90, H / 2 + k]], 5);
+    crayon("#3a2214", [[W / 2 - 10, H / 2 - 74], [W / 2 - 34, H / 2 - 110]], 4);
+    crayon("#3a2214", [[W / 2 + 10, H / 2 - 74], [W / 2 + 34, H / 2 - 110]], 4);
+    crayon("#ffffff", circle(W / 2 - 9, H / 2 - 58, 5), 3, true);
+    crayon("#ffffff", circle(W / 2 + 9, H / 2 - 58, 5), 3, true);
+    crayon("#e05a7a", [[60, 60], [50, 50], [60, 42], [70, 50], [60, 60]], 4);
+    crayon("#e05a7a", [[300, 70], [290, 60], [300, 52], [310, 60], [300, 70]], 4);
+  } else {
+    sun(W - 60, 56);
+    grass();
+    crayon("#7a4a2c", [[110, H - 30], [110, H - 120]], 10);
+    crayon("#47a04f", circle(110, H - 150, 46), 6, true);
+    crayon("#9fc3e6", [[30, 60], [60, 44], [90, 58], [120, 44], [140, 60]], 5);
+    crayon("#333", [[210, 90], [222, 100], [234, 90]], 4);
+    crayon("#333", [[250, 70], [262, 80], [274, 70]], 4);
+    crayon("#3b62c8", [[180, H - 30], [196, H - 60], [212, H - 30]], 4);
+  }
+  return c.toDataURL("image/png");
 }
