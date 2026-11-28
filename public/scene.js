@@ -599,6 +599,7 @@ const CHAIN_ANCHOR = { x: 70, y: 5, z: 4 };
 const CHAIN_FLOOR = { x: 70, y: 8 }; // donde la cadena toca el piso junto al radiador
 const CHAIN_LEN = 98; // más allá de esto la cadena se tensa y no lo deja avanzar
 const GRAVITY = 330;
+const CHAIN_LINKS = 30; // la cadena se simula como 30 eslabones con peso
 const HANG = 28; // de la coronilla a los pies, colgando de tu dedo
 const FALLS = {
   guata: { label: "cayó de guata", lines: ["mmf… de guatita…", "¡ay, mi guata!"] },
@@ -697,6 +698,7 @@ export class Scene {
     this.roach = { x: 62, y: 70, tx: 62, ty: 70, wait: 2, frame: 0, dir: 1 };
 
     this.buildStatic();
+    this.initChain();
     this.resize();
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
     this.listenTouches(canvas);
@@ -974,6 +976,9 @@ export class Scene {
 
     this.updateRoach(dt, doing);
     this.updateFlicker(doing);
+    // la cadena: dos pasos de física por cuadro para que no tiemble
+    this.stepChain(dt / 2);
+    this.stepChain(dt / 2);
 
     for (const p of this.particles) {
       p.life += dt;
@@ -1607,35 +1612,116 @@ export class Scene {
   }
 
   // La cadena, tirada en el piso desde el radiador hasta su tobillo, con holgura.
-  drawChain(b) {
-    if (!this.ankle) return;
+  // ---------- La cadena (física de eslabones) ----------
+  // Va del radiador a su tobillo. Cada eslabón pesa: cae al piso, se arrastra con roce,
+  // cuelga si lo levantas, se amontona si está floja y queda recta cuando se estira.
+
+  // Dónde está su tobillo en el sótano (a partir de donde se dibujó).
+  ankleWorld() {
     const ch = this.ch;
-    const [ax, ay] = proj(CHAIN_ANCHOR.x, CHAIN_ANCHOR.y, CHAIN_ANCHOR.z);
-    const F = CHAIN_FLOOR;
-    const pz = this.toss ? ch.z : 0;
-    const dx = ch.x - 1.5 - F.x;
-    const dy = ch.y + 1 - F.y;
-    const len = Math.hypot(dx, dy) || 1;
-    // qué tan estirada está: 0 = floja en el piso, 1 = tensa y recta
-    const taut = clamp((Math.hypot(dx, dy, pz) - (CHAIN_LEN - 14)) / 13, 0, 1);
-    const slack = clamp(14 - len * 0.08, 3, 12) * (1 - taut);
-    const yank = this.t - this.chainYankAt < 0.25;
-    const pts = [[ax, ay], proj(F.x, F.y, 0)];
-    const n = 24;
-    for (let i = 1; i <= n; i++) {
-      const k = i / n;
-      const off = Math.sin(Math.PI * k) * slack + (yank ? Math.sin(k * 30 + this.t * 80) * 0.8 : 0);
-      // floja: queda en el piso y sube solo al final; tensa: línea recta hasta el tobillo
-      const z = Math.max(0, pz * k - (1 - taut) * pz * Math.sin(Math.PI * k) * 0.9);
-      pts.push(proj(F.x + dx * k + (-dy / len) * off, F.y + dy * k + (dx / len) * off, z));
+    if (!this.ankle) return { x: ch.x - 1.5, y: ch.y + 1, z: 1 };
+    const [fx] = proj(ch.x, ch.y, 0);
+    const u = this.ankle.x + 0.5 - fx;
+    return { x: ch.x + u / 2, y: ch.y - u / 2, z: Math.max(0.5, (ch.x + ch.y) / 2 + OY - (this.ankle.y + 0.5)) };
+  }
+
+  initChain() {
+    const A = CHAIN_ANCHOR;
+    const E = this.ankleWorld();
+    this.chain = [];
+    for (let i = 0; i <= CHAIN_LINKS; i++) {
+      const k = i / CHAIN_LINKS;
+      const x = lerp(A.x, E.x, k);
+      const y = lerp(A.y + 3, E.y, k);
+      const z = lerp(A.z, E.z, k);
+      this.chain.push({ x, y, z, px: x, py: y, pz: z });
     }
-    pts.push([this.ankle.x, this.ankle.y]);
-    const c1 = taut > 0.9 ? col("#a3abb6") : col("#7d8590");
+    for (let i = 0; i < 120; i++) this.stepChain(1 / 60); // que se acomode en el piso
+  }
+
+  stepChain(dt) {
+    const pts = this.chain;
+    const N = pts.length - 1;
+    const seg = (CHAIN_LEN + 4) / N; // al llegar al límite queda justo estirada
+    const g = 420 * dt * dt;
+    // inercia y gravedad (en el piso, el roce la frena)
+    for (let i = 1; i < N; i++) {
+      const p = pts[i];
+      const floor = p.z <= 0.05 ? 0.72 : 0.985;
+      const vx = (p.x - p.px) * floor;
+      const vy = (p.y - p.py) * floor;
+      const vz = (p.z - p.pz) * 0.985;
+      p.px = p.x;
+      p.py = p.y;
+      p.pz = p.z;
+      p.x += vx;
+      p.y += vy;
+      p.z += vz - g;
+    }
+    const A = CHAIN_ANCHOR;
+    const E = this.ankleWorld();
+    const BK = SPOTS.bucket;
+    for (let it = 0; it < 20; it++) {
+      Object.assign(pts[0], { x: A.x, y: A.y, z: A.z });
+      Object.assign(pts[N], E);
+      // cada eslabón mantiene su largo
+      for (let i = 0; i < N; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dz = b.z - a.z;
+        const d = Math.hypot(dx, dy, dz) || 1e-6;
+        const wa = i === 0 ? 0 : 1;
+        const wb = i + 1 === N ? 0 : 1;
+        if (!wa && !wb) continue;
+        const k = (d - seg) / d / (wa + wb);
+        a.x += dx * k * wa;
+        a.y += dy * k * wa;
+        a.z += dz * k * wa;
+        b.x -= dx * k * wb;
+        b.y -= dy * k * wb;
+        b.z -= dz * k * wb;
+      }
+      // choca con el piso, las paredes y el balde
+      for (let i = 1; i < N; i++) {
+        const p = pts[i];
+        if (p.z < 0) p.z = 0;
+        p.x = clamp(p.x, 0.6, 95.5);
+        p.y = clamp(p.y, 0.6, 95.5);
+        if (p.z < BK.z + 0.5) {
+          const bx = p.x - BK.x;
+          const by = p.y - BK.y;
+          const bd = Math.hypot(bx, by);
+          if (bd < 6.6 && bd > 1e-6) (p.x = BK.x + (bx / bd) * 6.6), (p.y = BK.y + (by / bd) * 6.6);
+        }
+      }
+    }
+  }
+
+  drawChain(b) {
+    if (!this.chain || !this.ankle) return;
+    const pts = this.chain;
+    const N = pts.length - 1;
+    const A = CHAIN_ANCHOR;
+    const E = pts[N];
+    // estirada: la distancia recta entre las puntas casi igual al largo
+    const taut = Math.hypot(E.x - A.x, E.y - A.y, E.z - A.z) > (CHAIN_LEN + 4) * 0.95;
+    const yank = this.t - this.chainYankAt < 0.25;
+    // sombrita en el piso bajo los eslabones que cuelgan
+    for (const p of pts) if (p.z > 1.5) {
+      const [sx, sy] = proj(p.x, p.y, 0);
+      b.dim(sx, sy, 0.18);
+    }
+    const scr = pts.map((p) => proj(p.x, p.y, p.z));
+    scr[N] = [this.ankle.x + 0.5, this.ankle.y + 0.5];
+    const c1 = taut ? col("#a3abb6") : col("#7d8590");
     const c2 = col("#4d535b");
     let step = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, y0] = pts[i];
-      const [x1, y1] = pts[i + 1];
+    for (let i = 0; i < N; i++) {
+      let [x0, y0] = scr[i];
+      let [x1, y1] = scr[i + 1];
+      if (yank) (y0 += Math.sin(i * 1.7 + this.t * 90) * 0.6), (y1 += Math.sin((i + 1) * 1.7 + this.t * 90) * 0.6);
       const m = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
       for (let k = 0; k < m; k++) b.set(lerp(x0, x1, k / m), lerp(y0, y1, k / m), step++ % 3 === 2 ? c2 : c1);
     }
