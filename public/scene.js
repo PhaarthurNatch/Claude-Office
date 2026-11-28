@@ -584,7 +584,7 @@ const IDEA_NAMES = Object.keys(IDEAS);
 
 // Lugares (x, y en el piso; z = altura si está sentado)
 const SPOTS = {
-  bucket: { x: 41, y: 16, z: 7, pose: "sit", view: "back" }, // sobre el balde, mirando la pared vacía
+  bucket: { x: 41, y: 16, z: 7, pose: "sit", view: "back" }, // sobre el balde, mirando su ventana de tiza
   roach: { x: 52, y: 60, z: 0, pose: "crouch", view: "front" },
   drawing: { x: 33, y: 66, z: 0, pose: "prone" },
   pipe: { x: 9, y: 79, z: 0, pose: "stand", view: "back", mirror: true }, // oreja en el tubo
@@ -607,7 +607,7 @@ const FALLS = {
 };
 
 const ACTIVITIES = {
-  wall: { spot: "bucket", label: "viendo la pared", thoughts: true },
+  wall: { spot: "bucket", label: "mirando por su ventana", thoughts: true },
   roach: { spot: "roach", label: "con su cucaracha", arm: "pet" },
   draw: { spot: "drawing", label: "dibujando" },
   pipes: { spot: "pipe", label: "escuchando los tubos", arm: "ear" },
@@ -1539,10 +1539,30 @@ export class Scene {
     fillX(b, 96, -4, 0, -6, 72, () => edge);
     fillTop(b, 0, -4, 96, 0, 72, () => cap);
 
-    // La pared vacía: un rectángulo pintado de blanco donde él "ve" cosas
-    fillY(b, 0, 30, 53, 18, 46, (x, Y, z, px, py) => {
-      if (x < 30.8 || x >= 52.2 || z < 18.8 || z >= 45.2) return col("#a39e93");
-      return hash(px, py) > 0.94 ? col("#c4bfb3") : col("#d6d1c5");
+    // Su "ventana": un rectángulo dibujado con tiza en la pared, con cruz al medio y repisa.
+    // Las líneas tiemblan un poco (hecho a mano) y la tiza deja huecos y polvito.
+    const chalk = col("#f6f3ea");
+    const chalkDim = col("#c9c6bc");
+    const dust = col("#55534e");
+    fillY(b, 0, 28, 56, 14, 48, (x, Y, z, px, py) => {
+      const l = 31 + Math.sin(z * 0.55) * 0.35;
+      const r = 52 + Math.sin(z * 0.4 + 1) * 0.35;
+      const bot = 19 + Math.sin(x * 0.5) * 0.3;
+      const top = 45 + Math.sin(x * 0.35 + 2) * 0.4;
+      const midX = 41.5 + Math.sin(z * 0.6) * 0.3;
+      const midZ = 32 + Math.sin(x * 0.45 + 1) * 0.3;
+      const inside = x > l - 0.6 && x < r + 0.6 && z > bot - 0.6 && z < top + 0.9; // la esquina de arriba se pasa un poquito
+      const near = (v, at, w = 0.62) => Math.abs(v - at) < w;
+      const line =
+        (inside && (near(x, l) || near(x, r) || near(z, bot) || near(z, top))) ||
+        (x > l && x < r && near(x, midX, 0.45) && z > bot && z < top) ||
+        (z > bot && z < top && near(z, midZ, 0.45) && x > l && x < r) ||
+        (near(z, bot - 1.6, 0.5) && x > l - 2 && x < r + 2); // la repisa
+      const h = hash(px, py);
+      if (line) return h < 0.07 ? 0 : h < 0.25 ? chalkDim : chalk; // huecos de la tiza
+      // polvito de tiza bajo la repisa
+      if (z < bot - 2 && z > bot - 6 && x > l && x < r && h > 0.93) return dust;
+      return 0;
     });
     // Mancha de humedad
     fillX(b, 0, 52, 64, 0, 12, (X, y, z) => (Math.hypot((y - 58) / 6, z / 12) < 1 ? col("#232323") : 0));
@@ -1573,6 +1593,11 @@ export class Scene {
       return col("#e9e4d6");
     });
     fillTop(b, 70, 78, 80, 86, 0.2, (x, y, z, px, py) => (hash(px, py) > 0.8 ? col("#bdb8ab") : col("#dcd7c9")));
+    // el pedacito de tiza con que la dibujó, en el piso bajo la ventana
+    {
+      const [tx, ty] = proj(36, 4, 0);
+      b.set(tx, ty, col("#e4e1d8")), b.set(tx + 1, ty, col("#e4e1d8")), b.set(tx + 2, ty, col("#a9a69d"));
+    }
     // crayones tirados
     for (const [x, y, c, along] of this.crayons) box(b, x, y, 0, along ? 1 : 3, along ? 3 : 1, 1, M(c));
     // la hoja donde dibuja (si está dibujando)
@@ -1656,7 +1681,7 @@ export class Scene {
       box(b, 84, 1, 18, 4, 2, 2, pipe);
     });
 
-    // Balde volteado frente a la pared vacía
+    // Balde volteado frente a su ventana de tiza
     add(SPOTS.bucket.x + SPOTS.bucket.y - 2, (b) => {
       const [cx, cy] = proj(SPOTS.bucket.x, SPOTS.bucket.y, 0);
       for (let k = 0; k <= 7; k++) {
