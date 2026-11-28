@@ -647,6 +647,7 @@ export class Scene {
     // La bombilla parpadea de vez en cuando (cada medio minuto a un par de minutos).
     this.nextFlicker = 20 + Math.random() * 40;
     this.flicker = null;
+    this.usage = 0; // cuánto del plan llevas usado (0 a 1): más cerca del límite, más parpadea
     // Toques: rápido = golpecito, arrastrando = cariño.
     this.touches = new Map();
     this.flinchUntil = 0;
@@ -737,6 +738,20 @@ export class Scene {
     if (this.chatOpen === open) return;
     this.chatOpen = open;
     if (!open && this.mode === "attend" && !this.thinking && this.speech.done) this.quip(["bueno…", "voy a lo mío…", "chao…"]);
+  }
+
+  // Uso del plan (0 a 1). Si sube, el próximo parpadeo llega antes.
+  setUsage(u) {
+    this.usage = clamp(Number(u) || 0, 0, 1);
+    const [, max] = this.flickerGap();
+    this.nextFlicker = Math.min(this.nextFlicker, this.t + max);
+  }
+
+  // Cada cuánto parpadea: [mínimo, máximo] en segundos. Normal: entre 30 s y 2 min;
+  // desde la mitad del plan se acelera hasta cada pocos segundos cerca del límite.
+  flickerGap() {
+    const f = clamp((this.usage - 0.5) / 0.5, 0, 1);
+    return [lerp(30, 3, f), lerp(120, 9, f)];
   }
 
   setOffDuty(off) {
@@ -997,21 +1012,23 @@ export class Scene {
     const t = this.t;
     if (this.flicker && t > this.flicker.end) this.flicker = null;
     if (this.flicker || t < this.nextFlicker) return;
-    this.nextFlicker = t + 30 + Math.random() * 90;
+    const [gmin, gmax] = this.flickerGap();
+    this.nextFlicker = t + gmin + Math.random() * (gmax - gmin);
     if (this.offDuty) return;
+    const f = clamp((this.usage - 0.5) / 0.5, 0, 1); // cerca del límite: rachas más largas y más apagones
     const steps = [];
     let at = t;
-    const n = 3 + Math.floor(Math.random() * 5);
+    const n = 3 + Math.floor(Math.random() * (5 + f * 5));
     for (let i = 0; i < n; i++) {
       const off = Math.random() < 0.5;
       steps.push({ from: at, to: at + 0.04 + Math.random() * 0.09, level: off ? 0 : 0.25 + Math.random() * 0.4 });
       at = steps[steps.length - 1].to + 0.04 + Math.random() * (i === 0 ? 0.25 : 0.12);
     }
     // a veces se apaga un poquito más largo antes de volver
-    if (Math.random() < 0.35) steps.push({ from: at, to: at + 0.3 + Math.random() * 0.3, level: 0 }), (at += 0.7);
+    if (Math.random() < 0.35 + f * 0.4) steps.push({ from: at, to: at + 0.3 + Math.random() * 0.3, level: 0 }), (at += 0.7);
     this.flicker = { steps, end: at };
     // si está despierto, mira la bombilla con curiosidad
-    if (doing !== "sleep" && !this.toss && Math.random() < 0.6) this.emote = { name: "q", color: col("#ffd36b"), start: t + 0.3, until: t + 1.8 };
+    if (doing !== "sleep" && !this.toss && Math.random() < 0.6 - f * 0.4) this.emote = { name: "q", color: col("#ffd36b"), start: t + 0.3, until: t + 1.8 };
   }
 
   // Qué tan prendida está la bombilla ahora (1 = normal, 0 = apagada).

@@ -862,6 +862,8 @@ function applyUsage(u, tokens) {
     i.className = pct >= 85 ? "high" : pct >= 60 ? "mid" : "";
     document.getElementById(label).textContent = pct === null ? "–" : `${pct}%`;
   };
+  // la bombilla parpadea más mientras más cerca del límite
+  scene.setUsage(Math.max(u.fiveHour?.utilization || 0, u.sevenDay?.utilization || 0));
   setBar("u5", "u5t", u.fiveHour);
   setBar("u7", "u7t", u.sevenDay);
   usageLimited = Boolean(u.limited);
