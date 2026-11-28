@@ -961,6 +961,7 @@ const appEl = document.querySelector(".app");
 const chatToggle = document.getElementById("chattoggle");
 function setChatHidden(hidden) {
   appEl.classList.toggle("chat-hidden", hidden);
+  scene.setChatOpen(!hidden);
   chatToggle.setAttribute("aria-expanded", String(!hidden));
   const label = hidden ? "Mostrar el chat" : "Esconder el chat";
   chatToggle.setAttribute("aria-label", label);

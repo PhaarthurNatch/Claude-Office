@@ -638,6 +638,7 @@ export class Scene {
     this.t = 0;
     this.lastInteraction = 0;
     this.offDuty = false;
+    this.chatOpen = true;
     // Toques: rápido = golpecito, arrastrando = cariño.
     this.touches = new Map();
     this.flinchUntil = 0;
@@ -719,6 +720,14 @@ export class Scene {
     // Sin energía no se levanta del rincón.
     if (this.mode === "life" && !this.offDuty) this.attend();
     this.lastInteraction = this.t;
+  }
+
+  // Cerraste el chat: deja de atenderte y vuelve a sus cosas
+  // (si estaba respondiendo, termina de hablar primero; si trabaja en tu proyecto, sigue).
+  setChatOpen(open) {
+    if (this.chatOpen === open) return;
+    this.chatOpen = open;
+    if (!open && this.mode === "attend" && !this.thinking && this.speech.done) this.quip(["bueno…", "voy a lo mío…", "chao…"]);
   }
 
   setOffDuty(off) {
@@ -909,7 +918,7 @@ export class Scene {
       this.goTo(ACTIVITIES[this.activity].spot);
     }
     const speaking = this.speech.shown < this.speech.full.length;
-    if (this.mode === "attend" && !this.thinking && !speaking && this.speech.done && t - this.lastInteraction > 30) {
+    if (this.mode === "attend" && !this.thinking && !speaking && this.speech.done && (!this.chatOpen || t - this.lastInteraction > 30)) {
       this.mode = "life";
       this.activityUntil = 0;
       this.mood = "neutral";
