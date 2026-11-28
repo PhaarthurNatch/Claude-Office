@@ -64,6 +64,7 @@ fetch("/api/status")
     appVersion = s.version || null;
     applyUsage(s.usage, s.tokens);
     if (s.needsPassword && !password) askPassword();
+    else refreshUsage();
     renderStatus();
   })
   .catch(() => {
@@ -98,6 +99,7 @@ loginForm.addEventListener("submit", async (e) => {
     store.set(PASSWORD_KEY, password);
     loginDialog.close();
     input.focus();
+    refreshUsage();
   } else {
     askPassword(true);
   }
@@ -890,6 +892,18 @@ function refreshStatus() {
     .then((s) => applyUsage(s.usage, s.tokens))
     .catch(() => {});
 }
+// Cada vez que entras a la app (o vuelves a ella), pregunta el uso actualizado del plan.
+let lastUsageCheck = 0;
+function refreshUsage() {
+  if (serverMode !== "online" || document.hidden || Date.now() - lastUsageCheck < 60000) return;
+  lastUsageCheck = Date.now();
+  fetch("/api/usage/refresh", { method: "POST", headers: { "x-app-password": password }, cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((s) => s && applyUsage(s.usage, s.tokens))
+    .catch(() => {});
+}
+document.addEventListener("visibilitychange", refreshUsage);
+
 // Cuando llega la hora de renovarse, vuelve a trabajar.
 setInterval(() => {
   if (usageLimited && !isLimited()) {

@@ -243,6 +243,49 @@ app.get("/api/status", (_req, res) => {
   });
 });
 
+// Al entrar a la app: pregunta el uso actual del plan con un mensajito mínimo a Haiku
+// (Claude Code informa el uso en cada respuesta). Como mucho una vez cada 3 minutos.
+const USAGE_FRESH_MS = 3 * 60 * 1000;
+let usageCheck = null;
+function checkUsage() {
+  if (usageCheck) return usageCheck;
+  usageCheck = new Promise((resolve) => {
+    const dir = path.join(WORKSPACE, ".chat");
+    mkdirSync(dir, { recursive: true });
+    let child = null;
+    const finish = () => {
+      clearTimeout(timer);
+      child?.kill();
+      resolve();
+    };
+    const timer = setTimeout(finish, 60000);
+    child = runClaude({
+      prompt: "ok",
+      cwd: dir,
+      args: ["--system-prompt", "Responde solo: ok", "--no-session-persistence", "--tools", "", "--model", "haiku", "--effort", "low", "--max-turns", "1"],
+      onEvent(ev) {
+        if (ev.type === "usage") noteUsage(ev.info);
+        else if (ev.type === "done") {
+          if (ev.isError && LIMIT_RE.test(ev.result || "")) markLimited();
+          finish();
+        } else if (ev.type === "error") {
+          if (LIMIT_RE.test(ev.message)) markLimited();
+          finish();
+        }
+      },
+    });
+  }).finally(() => {
+    usageCheck = null;
+  });
+  return usageCheck;
+}
+
+app.post("/api/usage/refresh", async (req, res) => {
+  if (!checkPassword(req)) return res.status(401).json({ error: "Contraseña incorrecta." });
+  if (BACKEND === "claude-code" && !MOCK && !(usage && Date.now() - usage.updatedAt < USAGE_FRESH_MS)) await checkUsage();
+  res.json({ usage: usageNow(), tokens: getUsage() });
+});
+
 app.post("/api/login", (req, res) => {
   res.status(checkPassword(req) ? 204 : 401).end();
 });
