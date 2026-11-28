@@ -22,6 +22,11 @@ try {
 } catch {}
 // el navegador deja sonar recién después del primer toque
 for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, () => voice.unlock(), { passive: true });
+// con la app en segundo plano no suena nada (ni el microondas)
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) voice.ctx?.suspend().catch(() => {});
+  else if (voice.ctx) voice.unlock();
+});
 const soundBtn = document.getElementById("sound");
 const showSound = () => {
   soundBtn.textContent = voice.muted ? "🔇" : "🔊";

@@ -1128,6 +1128,8 @@ export class Scene {
               ch.seat = spot;
               ch.sitT = 0;
             }
+            if (ch.spot === "bucket") this.env("clank", 0.7); // se sienta en el balde de lata
+            if (ch.spot === "dive") this.env("splash"); // mete la cara al agua
             ch.view = spot.view || "front";
             ch.mirror = Boolean(spot.mirror);
             if (this.mode === "life") this.activityUntil = this.activityDuration(this.activity);
@@ -1142,6 +1144,7 @@ export class Scene {
           if (ch.frameT > 0.15) {
             ch.frameT = 0;
             ch.frame = (ch.frame + 1) % 4;
+            if (ch.frame % 2 === 0) this.env("step"); // pasitos
           }
         }
       }
@@ -1236,11 +1239,41 @@ export class Scene {
     this.updateBee(dt, doing);
     const inMicro = this.activity === "micro" && ch.spot === "micro" && this.mode === "life";
     this.burn = inMicro ? Math.min(1, this.burn + dt / 45) : Math.max(0, this.burn - dt / 120);
-    if (inMicro && Math.random() < dt * 0.5) this.sfx("hum");
+    const cooking = inMicro && this.burn < 1;
+    this.voice?.loop("micro", cooking);
+    if (inMicro && this.burn >= 1 && this.wasCooking) this.env("beep"), (this.nextBeep = t + 25); // ¡listo!
+    if (inMicro && this.burn >= 1 && t > (this.nextBeep || 0)) this.env("beep"), (this.nextBeep = t + 25); // recuerda que está listo
+    this.wasCooking = cooking;
     if (!inMicro && this.burn > 0.2 && this.head.x > -100 && Math.random() < dt * this.burn * 2.5) {
       this.spawn("smoke", this.head.x + (Math.random() - 0.5) * 12, this.head.y);
     }
     if (!inMicro && this.burn > 0.4 && doing !== "sleep" && Math.random() < dt * 0.15) this.sfx("cough");
+    // sonidos del sótano
+    if (t > (this.nextPipe ?? 20)) {
+      this.env(Math.random() < 0.6 ? "gurgle" : "knock", 0.7);
+      this.nextPipe = t + (doing === "pipes" ? 3 + Math.random() * 4 : 40 + Math.random() * 60);
+    }
+    if (t > (this.nextTick ?? 12)) this.env("tick", 0.8), (this.nextTick = t + 20 + Math.random() * 40);
+    if (t > (this.nextBzz || 0)) {
+      this.env("bzz", this.bee.mode === "attack" ? 1.6 : 0.8);
+      this.nextBzz = t + (this.bee.mode === "attack" ? 0.6 : 3 + Math.random() * 4);
+    }
+    if (!this.roach.dead && this.roach.wait <= 0 && Math.random() < dt * 0.3) this.env("skitter");
+    if ((doing === "draw" || (this.mode === "work" && ch.arrived)) && t > (this.nextScribble || 0)) {
+      this.env("scribble");
+      this.nextScribble = t + 0.5 + Math.random() * 0.8;
+    }
+    if (doing === "vr" && Math.random() < dt * 0.5) this.env("chirp");
+    if (doing === "mirror") {
+      const phase = Math.floor(t / 5) % 2;
+      if (phase === 1 && this.mirrorPhase === 0) this.env("ting");
+      this.mirrorPhase = phase;
+    }
+    if (this.chainMotion > 0.6 && t > (this.nextClink || 0)) {
+      this.env("clink", Math.min(1.4, this.chainMotion));
+      this.nextClink = t + 0.25 + Math.random() * 0.25;
+    }
+    if (Math.abs(this.lamp.av) > 1.2 && t > (this.nextCreak || 0)) this.env("creak"), (this.nextCreak = t + 0.7);
     // la bombilla colgando: péndulo que se va frenando
     this.lamp.av += (-16 * Math.sin(this.lamp.ang) - 0.9 * this.lamp.av) * dt;
     this.lamp.ang += this.lamp.av * dt;
@@ -1308,6 +1341,7 @@ export class Scene {
 
   startFlicker(doing, short = false) {
     const t = this.t;
+    this.env("crackle");
     const f = clamp((this.usage - 0.5) / 0.5, 0, 1); // cerca del límite: rachas más largas y más apagones
     const steps = [];
     let at = t;
@@ -1775,6 +1809,8 @@ export class Scene {
   enterMicro() {
     const ch = this.ch;
     this.burn = Math.min(1, this.burn + 0.12); // cada vez sale un poco más tostado
+    this.env("clunk");
+    this.nextBeep = 0;
     this.toss = null;
     this.mode = "life";
     this.activity = "micro";
@@ -1792,7 +1828,7 @@ export class Scene {
     Object.assign(ch, { x: SPOTS.micro.x + 3, y: SPOTS.micro.y, spot: null, arrived: true, view: "front" });
     this.puff();
     this.goTo(ACTIVITIES[this.activity].spot);
-    this.sfx("ding");
+    this.env("clunk");
     const [hx, hy] = proj(ch.x, ch.y, 24);
     for (let i = 0; i < Math.round(3 + this.burn * 8); i++) this.spawn("smoke", hx + (Math.random() - 0.5) * 10, hy);
     if (this.burn > 0.3) {
@@ -1865,7 +1901,7 @@ export class Scene {
     // da vueltas según el impulso (con un poco de azar para que cada caída sea distinta)
     ts.spin = clamp(-vsx * 0.035 + ts.av * 0.6 + (Math.random() - 0.5) * 6, -16, 16);
     this.lastToss = this.t;
-    if (speed > 150) this.quip("wee", true);
+    if (speed > 150) this.quip("wee", true), this.env("whoosh");
   }
 
   updateToss(dt) {
@@ -1923,6 +1959,7 @@ export class Scene {
           ts.spin *= 0.6;
           ts.squash = 1;
           this.puff();
+          this.env("thud", Math.min(1.5, impact / 150));
         } else this.land();
       }
     } else if (t > ts.until) {
@@ -1950,6 +1987,7 @@ export class Scene {
     const ts = this.toss;
     const t = this.t;
     ts.squash = 1;
+    this.env("thud", Math.min(1.5, ts.maxImpact / 150));
     ts.landAt = t;
     if (ts.maxImpact < 120) {
       ts.phase = "soft";
@@ -1982,6 +2020,7 @@ export class Scene {
         if (ts.phase === "air" && Math.abs(ts[v]) > 20) {
           ts[v] = -ts[v] * 0.4; // choca con la pared y rebota
           this.puff();
+          this.env("thud", 0.8);
         } else if (ts.phase === "air") ts[v] = 0;
       }
     }
@@ -2044,6 +2083,11 @@ export class Scene {
 
   sfx(kind) {
     this.voice?.play(kind);
+  }
+
+  // sonidos de las cosas del sótano
+  env(kind, vol = 1) {
+    this.voice?.fx(kind, vol);
   }
 
   // Un toque rápido: se encoge, le salen estrellitas y le duele un rato.
@@ -2345,12 +2389,14 @@ export class Scene {
     const seg = (CHAIN_LEN + 4) / N; // al llegar al límite queda justo estirada
     const g = 420 * dt * dt;
     // inercia y gravedad (en el piso, el roce la frena)
+    let motion = 0;
     for (let i = 1; i < N; i++) {
       const p = pts[i];
       const floor = p.z <= 0.05 ? 0.72 : 0.985;
       const vx = (p.x - p.px) * floor;
       const vy = (p.y - p.py) * floor;
       const vz = (p.z - p.pz) * 0.985;
+      motion = Math.max(motion, Math.hypot(vx, vy, vz));
       p.px = p.x;
       p.py = p.y;
       p.pz = p.z;
@@ -2358,6 +2404,7 @@ export class Scene {
       p.y += vy;
       p.z += vz - g;
     }
+    this.chainMotion = motion;
     const A = CHAIN_ANCHOR;
     const hang = this.toss?.phase === "chain" ? this.toss : null;
     const E = hang ? hang.p : this.tieWorld();
@@ -2539,7 +2586,7 @@ export class Scene {
             return col("#2b2f33");
           }
           if (Math.abs(y - (m.y1 - 5.2)) < 0.5 && z > m.z0 + 2 && z < m.z1 - 2) return col("#8c9198"); // manija
-          if (y > m.y0 + 1.4 && y < m.y1 - 6.2 && z > m.z0 + 1.8 && z < m.z1 - 1.8) return col(inside ? "#cdb86a" : "#1e2326"); // vidrio
+          if (y > m.y0 + 1.4 && y < m.y1 - 6.2 && z > m.z0 + 1.8 && z < m.z1 - 1.8) return col(inside ? (this.burn >= 1 ? "#6e6440" : "#cdb86a") : "#1e2326"); // vidrio (se apaga al terminar)
           return col("#a9aeb5");
         },
       });

@@ -104,6 +104,134 @@ export class Voice {
     this.blip({ pitch: base * (0.85 + Math.random() * 0.35), dur: 0.07 + Math.random() * 0.05, slide, vowel, vol: 0.7 });
   }
 
+  // Sonidos que duran mientras algo funciona (el microondas). Se llama en cada cuadro con on = true/false.
+  loop(name, on) {
+    if (!this.ctx) return;
+    const c = this.ctx;
+    this.loops = this.loops || {};
+    let l = this.loops[name];
+    const want = on && this.ready ? 1 : 0;
+    if (!l) {
+      if (!want) return;
+      // microondas: zumbido grave del transformador + el ventilador (ruido suave)
+      const g = c.createGain();
+      g.gain.value = 0;
+      g.connect(this.master);
+      const o1 = c.createOscillator();
+      o1.type = "sawtooth";
+      o1.frequency.value = 60;
+      const lp = c.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 260;
+      const g1 = c.createGain();
+      g1.gain.value = 0.5;
+      o1.connect(lp);
+      lp.connect(g1);
+      g1.connect(g);
+      const o2 = c.createOscillator();
+      o2.type = "sine";
+      o2.frequency.value = 120;
+      const g2 = c.createGain();
+      g2.gain.value = 0.25;
+      o2.connect(g2);
+      g2.connect(g);
+      const n = c.sampleRate * 2;
+      const buf = c.createBuffer(1, n, c.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const bp = c.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 900;
+      bp.Q.value = 0.8;
+      const g3 = c.createGain();
+      g3.gain.value = 0.18;
+      src.connect(bp);
+      bp.connect(g3);
+      g3.connect(g);
+      o1.start();
+      o2.start();
+      src.start();
+      l = this.loops[name] = { g, level: 0 };
+    }
+    if (l.level !== want) {
+      l.level = want;
+      l.g.gain.setTargetAtTime(want * 0.22, c.currentTime, 0.08);
+    }
+  }
+
+  // Sonidos de las cosas del sótano (no son su voz: pueden sonar varios a la vez).
+  fx(kind, vol = 1) {
+    if (!this.ready) return;
+    const r = (a, b) => a + Math.random() * (b - a);
+    switch (kind) {
+      case "beep": // ¡pi-pi-pi! el microondas terminó
+        for (let i = 0; i < 3; i++) this.blip({ pitch: 1050, dur: 0.16, vowel: "i", type: "square", vol: 0.45 * vol, at: i * 0.32 });
+        break;
+      case "clunk": // puerta del microondas
+        this.hiss({ dur: 0.08, freq: 400, q: 0.8, vol: 0.5 * vol });
+        this.blip({ pitch: 140, dur: 0.12, slide: -0.4, vowel: "o", type: "sine", vol: 0.6 * vol });
+        this.hiss({ dur: 0.03, freq: 3200, q: 2, vol: 0.3 * vol, at: 0.05 });
+        break;
+      case "thud": // golpe contra el piso
+        this.blip({ pitch: r(90, 110), dur: 0.18, slide: -0.5, vowel: "u", type: "sine", vol: 0.8 * vol });
+        this.hiss({ dur: 0.07, freq: 300, q: 0.7, vol: 0.4 * vol });
+        break;
+      case "clink": // eslabones de la cadena
+        for (let i = 0; i < 2; i++) this.blip({ pitch: r(2200, 3600), dur: 0.05, slide: -0.05, vowel: "i", type: "sine", vol: 0.22 * vol, at: i * r(0.03, 0.07) });
+        break;
+      case "gurgle": // agua por los tubos
+        for (let i = 0; i < 5; i++) this.blip({ pitch: r(180, 320), dur: 0.08, slide: r(0.6, 1.4), vowel: "u", type: "sine", vol: 0.25 * vol, at: i * r(0.06, 0.14) });
+        break;
+      case "knock": // golpe metálico en las tuberías
+        this.blip({ pitch: r(170, 210), dur: 0.25, slide: -0.1, vowel: "o", type: "triangle", vol: 0.35 * vol });
+        this.blip({ pitch: r(520, 640), dur: 0.12, vowel: "i", type: "sine", vol: 0.15 * vol });
+        break;
+      case "tick": // el radiador que se dilata
+        this.hiss({ dur: 0.02, freq: r(2500, 3500), q: 6, vol: 0.35 * vol });
+        this.hiss({ dur: 0.02, freq: r(2500, 3500), q: 6, vol: 0.25 * vol, at: r(0.25, 0.5) });
+        break;
+      case "bzz": // la abejita
+        this.blip({ pitch: r(210, 240), dur: r(0.35, 0.6), slide: r(-0.1, 0.15), vowel: "e", type: "sawtooth", vol: 0.12 * vol, vibrato: 0.06 });
+        break;
+      case "skitter": // patitas de la cucaracha
+        for (let i = 0; i < 4; i++) this.hiss({ dur: 0.012, freq: r(4000, 6000), q: 5, vol: 0.12 * vol, at: i * 0.045 });
+        break;
+      case "step": // pasitos
+        this.hiss({ dur: 0.03, freq: r(500, 700), q: 1.2, vol: 0.12 * vol });
+        break;
+      case "scribble": // crayón sobre el papel
+        this.hiss({ dur: r(0.12, 0.25), freq: r(2500, 3500), q: 1.5, vol: 0.12 * vol, sweep: r(-0.2, 0.2) });
+        break;
+      case "clank": // balde de lata
+        this.blip({ pitch: r(330, 380), dur: 0.3, vowel: "o", type: "triangle", vol: 0.3 * vol });
+        this.blip({ pitch: r(880, 960), dur: 0.2, vowel: "i", type: "sine", vol: 0.12 * vol });
+        break;
+      case "whoosh": // sale volando
+        this.hiss({ dur: 0.3, freq: 600, q: 0.9, vol: 0.35 * vol, sweep: 1.5 });
+        break;
+      case "creak": // el cable de la bombilla meciéndose
+        this.blip({ pitch: r(500, 620), dur: 0.25, slide: r(-0.3, 0.3), vowel: "e", type: "sawtooth", vol: 0.06 * vol, vibrato: 0.15 });
+        break;
+      case "crackle": // la bombilla parpadeando
+        for (let i = 0; i < 5; i++) this.hiss({ dur: 0.015, freq: r(1500, 4000), q: 2, vol: r(0.1, 0.3) * vol, at: r(0, 0.35) });
+        break;
+      case "chirp": // pajarito (lo que escucha en los lentes VR)
+        this.blip({ pitch: r(2600, 3200), dur: 0.08, slide: 0.4, vowel: "i", type: "sine", vol: 0.12 * vol });
+        this.blip({ pitch: r(2800, 3400), dur: 0.07, slide: -0.3, vowel: "i", type: "sine", vol: 0.1 * vol, at: 0.1 });
+        break;
+      case "ting": // brillo del espejo
+        this.blip({ pitch: 2700, dur: 0.35, slide: -0.02, vowel: "i", type: "sine", vol: 0.12 * vol });
+        break;
+      case "splash": // cara al agua
+        this.hiss({ dur: 0.25, freq: 1500, q: 0.8, vol: 0.4 * vol, sweep: -0.5 });
+        break;
+      default:
+    }
+  }
+
   // Ruiditos con intención.
   play(kind) {
     if (!this.ready) return;
