@@ -362,7 +362,7 @@ export function buildSprite(o = {}) {
     U(8, 17, PAL.g), U(8, 18, PAL.g), U(17, 17, PAL.G), U(17, 18, PAL.G);
   } else {
     if (!special && (arm !== "reach" || back)) leftArm();
-    if (!special && (["none", "pet", "mirror"].includes(arm) || back)) rightArm();
+    if (!special && (["none", "pet"].includes(arm) || (arm === "mirror" && o.mirrorAt !== "us") || back)) rightArm();
     if (arm === "pet" && !back) {
       for (const [x, y] of [[16, 16], [17, 17], [18, 18], [19, 19]]) U(x, y, PAL.G);
       U(20, 20, PAL.g);
@@ -518,8 +518,15 @@ export function buildSprite(o = {}) {
           }
           U(x, y, c);
         }
-        for (let y = 16; y <= 18; y++) U(13, y, goldD);
-        U(12, 19, PAL.g), U(13, 19, PAL.g);
+        // mango y la mano que lo afirma: brazo doblado hacia el centro y un puño bien marcado
+        U(13, 16, goldD);
+        U(16, 16, PAL.G), U(16, 17, PAL.G), U(15, 18, PAL.G);
+        // contorno oscuro para que la mano se despegue del cuerpo
+        for (let x = 10; x <= 15; x++) U(x, 16, x === 13 ? goldD : PAL.o), U(x, 20, x === 13 ? goldD : PAL.o);
+        for (let y = 17; y <= 19; y++) U(10, y, PAL.o), U(15, y, PAL.o);
+        for (let y = 17; y <= 19; y++) for (let x = 11; x <= 14; x++) U(x, y, y === 17 ? col("#b7d98c") : x === 11 ? PAL.g : PAL.L);
+        U(12, 18, PAL.G), U(13, 18, PAL.G), U(12, 19, PAL.g), U(13, 19, PAL.g); // los dedos cerrados sobre el mango
+        U(13, 21, goldD); // punta del mango asomando abajo
       } else {
         // se mira a sí mismo: el espejo de lado, se ve la tapa dorada de atrás
         for (let y = 5; y <= 14; y++) for (let x = 18; x <= 24; x++) {
@@ -527,8 +534,12 @@ export function buildSprite(o = {}) {
           if (d <= 1) U(x, y, d > 0.55 ? goldD : gold);
         }
         U(20, 7, col("#fff3c0"));
-        for (let y = 15; y <= 17; y++) U(19, y, goldD);
-        U(18, 17, PAL.G), U(17, 17, PAL.G), U(16, 17, PAL.G);
+        // mango y la mano que lo afirma
+        U(21, 15, goldD);
+        for (let y = 16; y <= 18; y++) for (let x = 19; x <= 22; x++) U(x, y, y === 16 ? PAL.L : x === 22 ? PAL.G : PAL.g);
+        U(20, 17, PAL.o), U(21, 17, PAL.o); // dedos
+        U(17, 18, PAL.G), U(18, 18, PAL.G); // brazo
+        U(21, 19, goldD);
       }
     }
   } else if (arm === "ear") {
