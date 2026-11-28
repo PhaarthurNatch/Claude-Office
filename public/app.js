@@ -1000,14 +1000,18 @@ new MutationObserver(() => {
       const mx = (a.x + b.x) / 2 - o.x;
       const my = (a.y + b.y) / 2 - o.y;
       gesture = { kind: "pinch", d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: z, px: (mx - tx) / z, py: (my - ty) / z };
-    } else if (pts.length === 1) {
+    } else if (pts.length === 1 && !onGoblin) {
       gesture = { kind: "pan", x0: pts[0].x, y0: pts[0].y, tx0: tx, ty0: ty };
     } else gesture = null;
   };
 
+  let onGoblin = false; // si el dedo empieza sobre el duende, es para tocarlo, no para mover la vista
   canvas.addEventListener("pointerdown", (e) => {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 1) moved = false;
+    if (pointers.size === 1) {
+      moved = false;
+      onGoblin = scene.hitTest(e.clientX, e.clientY);
+    }
     if (pointers.size >= 2) moved = true;
     startGesture();
   });
@@ -1042,17 +1046,6 @@ new MutationObserver(() => {
   canvas.addEventListener("pointerup", lift);
   canvas.addEventListener("pointercancel", lift);
   canvas.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && lift(e));
-  // Después de arrastrar o pellizcar no cuenta como toque al duende.
-  canvas.addEventListener(
-    "click",
-    (e) => {
-      if (moved) {
-        e.stopImmediatePropagation();
-        moved = false;
-      }
-    },
-    true,
-  );
   canvas.addEventListener(
     "wheel",
     (e) => {

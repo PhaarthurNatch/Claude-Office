@@ -242,6 +242,8 @@ function bruise(put, x, y0) {
   }
 }
 
+const OUCH = ["¡ay!", "auch…", "ay… ¿por qué?", "¡ay! eso dolió…", "ay, ay…"];
+
 // Pose: stand | walk | sit (en el balde) | crouch (agachado) | hug (abrazando las rodillas)
 // Brazos: none | wave | talk | chin | reach (mano arriba) | ear (oreja en el tubo) | pet (mano al suelo)
 export function buildSprite(o = {}) {
@@ -381,7 +383,11 @@ export function buildSprite(o = {}) {
       U(x + 1, 10 - up, PAL.e);
       U(x, 8 - up, PAL.w);
     };
-    if (blink) {
+    if (mood === "hurt") {
+      // ojos apretados: > <
+      U(le, 7, PAL.e), U(le + 1, 8, PAL.e), U(le + 2, 8, PAL.e), U(le, 9, PAL.e);
+      U(re + 2, 7, PAL.e), U(re, 8, PAL.e), U(re + 1, 8, PAL.e), U(re + 2, 9, PAL.e);
+    } else if (blink) {
       for (const x of [le, re]) for (let xx = x; xx <= x + 2; xx++) U(xx, 9, PAL.e);
     } else if (mood === "happy") {
       for (const x of [le, re]) U(x, 9, PAL.e), U(x + 1, 8, PAL.e), U(x + 2, 9, PAL.e);
@@ -400,7 +406,8 @@ export function buildSprite(o = {}) {
     if (mood === "sad") U(le - 1, 6, PAL.G), U(le, 5, PAL.G), U(re + 3, 6, PAL.G), U(re + 2, 5, PAL.G);
 
     let mouthPx;
-    if (mouth > 0.5) mouthPx = [[12, 12, PAL.M], [13, 12, PAL.M], [12, 13, PAL.M], [13, 13, PAL.M]];
+    if (mood === "hurt") mouthPx = [[11, 13, PAL.m], [12, 12, PAL.m], [13, 13, PAL.m], [14, 12, PAL.m]];
+    else if (mouth > 0.5) mouthPx = [[12, 12, PAL.M], [13, 12, PAL.M], [12, 13, PAL.M], [13, 13, PAL.M]];
     else if (mood === "happy") mouthPx = [[11, 12, PAL.m], [12, 13, PAL.m], [13, 13, PAL.m], [14, 12, PAL.m]];
     else if (mood === "sad") mouthPx = [[11, 13, PAL.m], [12, 12, PAL.m], [13, 12, PAL.m], [14, 13, PAL.m]];
     else if (mood === "surprised") mouthPx = [[12, 12, PAL.m], [13, 12, PAL.m], [12, 13, PAL.m], [13, 13, PAL.m]];
@@ -571,6 +578,16 @@ export class Scene {
     this.t = 0;
     this.lastInteraction = 0;
     this.offDuty = false;
+    // Toques: rápido = golpecito, arrastrando = cariño.
+    this.touches = new Map();
+    this.flinchUntil = 0;
+    this.hurtUntil = 0;
+    this.pettingUntil = 0;
+    this.lastHit = -1e9;
+    this.lastPet = -1e9;
+    this.hits = [];
+    this.petAcc = 0;
+    this.nextPetHeart = 0;
 
     // Al abrir la app ya está haciendo lo suyo (de noche, durmiendo en el rincón).
     this.activity = this.pickActivity();
@@ -613,7 +630,7 @@ export class Scene {
     this.buildStatic();
     this.resize();
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
-    canvas.addEventListener("click", (e) => this.onClick(e));
+    this.listenTouches(canvas);
 
     let last = performance.now();
     let acc = 0;
@@ -646,13 +663,20 @@ export class Scene {
   }
 
   statusLabel() {
+    if (this.t < this.pettingUntil + 1.5) return "recibiendo cariño";
+    if (this.t < this.hurtUntil) return "le dolió";
     if (this.mode === "work") return "trabajando en tu proyecto";
     if (this.mode === "attend") return this.thinking ? "pensando" : "conversando contigo";
     return this.ch.arrived ? ACTIVITIES[this.activity].label : "caminando por el sótano";
   }
 
+  // Para el chat: lo que estaba haciendo y lo último que le hicieron.
   activityLabel() {
-    return ACTIVITIES[this.activity]?.label || "en el rincón";
+    let s = ACTIVITIES[this.activity]?.label || "en el rincón";
+    const recent = (when) => this.t - when < 120;
+    if (recent(this.lastPet) && this.lastPet > this.lastHit) s += "; hace un momento te hicieron cariño y te gustó mucho";
+    else if (recent(this.lastHit)) s += "; hace un momento te dieron un golpecito y te dolió un poco (no guardas rencor)";
+    return s;
   }
 
   pickActivity() {
@@ -907,23 +931,107 @@ export class Scene {
     if (type === "dust") Object.assign(p, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, max: 3.5 });
     if (type === "z") Object.assign(p, { vx: -3 - Math.random() * 3, vy: -8, max: 2 });
     if (type === "sound") Object.assign(p, { vx: 6, vy: -2, max: 1.2 });
+    if (type === "star") {
+      const a = Math.random() * Math.PI * 2;
+      Object.assign(p, { vx: Math.cos(a) * 30, vy: Math.sin(a) * 22 - 8, max: 0.45 });
+    }
     if (type === "spark") Object.assign(p, { vx: (Math.random() - 0.5) * 10, vy: -6, max: 0.6 });
     this.particles.push(p);
     return p;
   }
 
-  onClick(e) {
+  // Coordenadas de la pantalla → píxeles de la escena (sirve también con zoom).
+  toLow(cx, cy) {
     const rect = this.canvas.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * LW;
-    const y = ((e.clientY - rect.top) / rect.height) * LH;
+    return [((cx - rect.left) / rect.width) * LW, ((cy - rect.top) / rect.height) * LH];
+  }
+
+  hitTest(cx, cy, pad = 0) {
+    const [x, y] = this.toLow(cx, cy);
     const h = this.head;
-    if (Math.abs(x - h.x) < 14 && y > h.y - 4 && y < h.foot + 3) {
-      this.spawn("heart", h.x, h.y - 4);
-      if (this.mood === "neutral") {
-        this.mood = "happy";
-        this.moodUntil = this.t + 2;
-      }
+    return Math.abs(x - h.x) < 14 + pad && y > h.y - 4 - pad && y < h.foot + 3 + pad;
+  }
+
+  listenTouches(canvas) {
+    canvas.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const multi = this.touches.size > 0;
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, on: this.hitTest(e.clientX, e.clientY), multi });
+      if (multi) for (const p of this.touches.values()) p.multi = true; // dos dedos = zoom
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      const p = this.touches.get(e.pointerId);
+      if (!p || p.multi) return;
+      const d = Math.hypot(e.clientX - p.x, e.clientY - p.y);
+      p.x = e.clientX;
+      p.y = e.clientY;
+      if (!p.moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 6) p.moved = true;
+      if (p.moved && p.on && this.hitTest(e.clientX, e.clientY, 4)) this.pet(d);
+    });
+    const lift = (e) => {
+      const p = this.touches.get(e.pointerId);
+      if (!p) return;
+      this.touches.delete(e.pointerId);
+      if (e.type === "pointerup" && p.on && !p.moved && !p.multi && performance.now() - p.t0 < 350) this.hit(e.clientX, e.clientY);
+    };
+    canvas.addEventListener("pointerup", lift);
+    canvas.addEventListener("pointercancel", lift);
+    canvas.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && lift(e));
+  }
+
+  // Un toque rápido: se encoge, le salen estrellitas y le duele un rato.
+  hit(cx, cy) {
+    const t = this.t;
+    const [x, y] = this.toLow(cx, cy);
+    this.flinchUntil = t + 0.45;
+    this.hurtUntil = t + 5;
+    this.pettingUntil = 0;
+    this.lastHit = t;
+    this.petAcc = 0;
+    if (this.moodUntil !== Infinity) {
+      this.mood = "sad";
+      this.moodUntil = t + 5;
     }
+    for (let i = 0; i < 6; i++) this.spawn("star", x, y);
+    if (this.mode === "life" && ACTIVITIES[this.activity]?.sleep) this.emote = { name: "bang", color: col("#ffd36b"), start: t, until: t + 1.2 };
+    this.hits = this.hits.filter((h) => t - h < 12);
+    this.hits.push(t);
+    const busy = this.thinking || this.speech.shown < this.speech.full.length;
+    if (this.hits.length >= 3 && this.mode !== "work") {
+      // Muchos seguidos: se va a su rincón a abrazarse las rodillas.
+      this.hits = [];
+      this.mode = "life";
+      this.thinking = false;
+      this.activity = "corner";
+      this.goTo("corner");
+      if (!busy) this.speak("…me voy a mi rincón.");
+    } else if (!busy) {
+      this.speak(OUCH[Math.floor(Math.random() * OUCH.length)]);
+    }
+    this.lastInteraction = t;
+  }
+
+  // Arrastrar el dedo encima: corazones, ojitos felices y se acurruca.
+  pet(dist) {
+    const t = this.t;
+    this.petAcc += dist;
+    this.pettingUntil = t + 0.35;
+    this.lastPet = t;
+    this.hurtUntil = 0;
+    if (this.moodUntil !== Infinity) {
+      this.mood = "happy";
+      this.moodUntil = t + 3;
+    }
+    if (t > this.nextPetHeart) {
+      this.spawn("heart", this.head.x + (Math.random() - 0.5) * 12, this.head.y - 2);
+      this.nextPetHeart = t + 0.3;
+    }
+    // Si estaba en el rincón triste, el cariño lo anima a salir (salvo que no quede energía).
+    if (this.petAcc > 400 && this.mode === "life" && this.activity === "corner" && !this.offDuty) {
+      this.petAcc = 0;
+      this.activityUntil = 0;
+    }
+    this.lastInteraction = t;
   }
 
   hour() {
@@ -1203,6 +1311,11 @@ export class Scene {
     }
     const [fx, fy] = proj(ch.x, ch.y, z);
     const asleep = Boolean(act?.sleep);
+    const flinch = t < this.flinchUntil;
+    const petting = t < this.pettingUntil;
+    let face = asleep || act?.spot === "corner" ? "sad" : mood;
+    if (petting) face = "happy";
+    if (flinch) face = "hurt";
 
     let sprite;
     let mirror = false;
@@ -1214,8 +1327,8 @@ export class Scene {
         view: seat ? seat.view : ch.view,
         pose,
         frame: ch.frame,
-        mood: asleep || act?.spot === "corner" ? "sad" : mood,
-        blink: asleep || ch.blink > 0,
+        mood: face,
+        blink: !flinch && !petting && (asleep || ch.blink > 0),
         mouth,
         arm,
         look: ch.moving ? 1 : ch.look,
@@ -1228,7 +1341,9 @@ export class Scene {
     const [sx, sy] = proj(ch.x, ch.y, 0);
     for (let y = -2; y <= 2; y++) for (let x = -6; x <= 6; x++) if ((x / 6.5) ** 2 + (y / 2.4) ** 2 <= 1) b.dim(sx + x, sy + y, 0.3);
     // un poquito de cabeza ladeada al escuchar los tubos
-    const tilt = arm === "ear" ? -1 : 0;
+    let tilt = arm === "ear" ? -1 : 0;
+    if (flinch) tilt += Math.floor(t * 30) % 2 ? 1 : -1; // se sacude del golpe
+    else if (petting) tilt += Math.round(Math.sin(t * 6)); // se acurruca en tu mano
     blit(b, sprite, fx + tilt, fy, mirror);
     const x0 = Math.round(fx + tilt) - (mirror ? sprite.w - 1 - sprite.ax : sprite.ax);
     const y0 = Math.round(fy) - sprite.ay;
@@ -1282,7 +1397,10 @@ export class Scene {
       const wob = Math.round(Math.sin(p.life * 5 + p.seed) * 1.5);
       if (p.type === "heart") glyph(b, "heart", p.x + wob - 2, p.y, col("#ff6b8a"), k < 0.7 ? col("#ffffff") : 0);
       else if (p.type === "z") glyph(b, "z", p.x + wob, p.y, col("#cfd6e6"));
-      else if (p.type === "spark") b.set(p.x, p.y, col(["#e0483b", "#3b82e0", "#ffd84a"][Math.floor(p.seed) % 3]));
+      else if (p.type === "star") {
+        const c = k < 0.5 ? col("#ffffff") : col("#ffe066");
+        b.set(p.x, p.y, c), b.set(p.x - 1, p.y, col("#ffe066")), b.set(p.x + 1, p.y, col("#ffe066")), b.set(p.x, p.y - 1, col("#ffe066")), b.set(p.x, p.y + 1, col("#ffe066"));
+      } else if (p.type === "spark") b.set(p.x, p.y, col(["#e0483b", "#3b82e0", "#ffd84a"][Math.floor(p.seed) % 3]));
       else if (p.type === "sound") {
         if (k < 0.8) b.set(p.x, p.y, col("#9fc3ff")), b.set(p.x + 1, p.y - 1, col("#9fc3ff")), b.set(p.x + 1, p.y + 1, col("#9fc3ff"));
       } else if (p.type === "dust") {
