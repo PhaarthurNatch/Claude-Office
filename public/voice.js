@@ -164,6 +164,19 @@ export class Voice {
       case "squash": // ¡plaf!
         this.hiss({ dur: 0.12, freq: 500, q: 0.7, vol: 0.6, sweep: -0.6 });
         break;
+      case "ding": // ¡ding! del microondas
+        this.blip({ pitch: 1760, dur: 0.6, slide: -0.01, vowel: "i", type: "sine", vol: 0.5 });
+        this.blip({ pitch: 2640, dur: 0.45, slide: -0.01, vowel: "i", type: "sine", vol: 0.25 });
+        break;
+      case "hum": // zumbido del microondas funcionando
+        this.blip({ pitch: 110, dur: 0.9, slide: 0, vowel: "m", type: "sawtooth", vol: 0.18 });
+        break;
+      case "cough": // tos con humito
+        for (let i = 0; i < 2; i++) {
+          this.hiss({ dur: 0.09, freq: r(700, 900), q: 1.5, vol: 0.45, at: i * 0.18 });
+          this.blip({ pitch: r(300, 340), dur: 0.08, slide: -0.3, vowel: "a", type: "sawtooth", vol: 0.3, at: i * 0.18 });
+        }
+        break;
       case "zap": // chispas de la bombilla
         for (let i = 0; i < 3; i++) this.hiss({ dur: 0.04, freq: r(3000, 5000), q: 4, vol: 0.3, at: i * 0.05 });
         break;

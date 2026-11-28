@@ -506,6 +506,7 @@ export function buildSprite(o = {}) {
     U(5, 11, PAL.g);
   }
 
+  scorch(g, W, o.burn || 0);
   // Contorno automático
   const out = g.slice();
   for (let y = 0; y < H; y++) {
@@ -520,7 +521,21 @@ export function buildSprite(o = {}) {
 }
 
 // Boca abajo en el piso, dibujando con un crayón (de frente, la cabeza abajo y el cuerpo detrás).
-function buildProne({ blink = false, t = 0 }) {
+// Tiznado por el microondas: la piel y el trapo se oscurecen y le quedan manchitas de hollín.
+function scorch(g, W, burn) {
+  if (burn <= 0.02) return;
+  const skin = new Set([PAL.g, PAL.G, PAL.L, PAL.r, PAL.R]);
+  const soot = col("#1c1a16");
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (!skin.has(c)) continue;
+    const x = i % W;
+    const y = (i / W) | 0;
+    g[i] = hash(x * 7 + 3, y * 13 + 1) < burn * 0.42 ? soot : tweak(c, -0.62 * burn);
+  }
+}
+
+function buildProne({ blink = false, t = 0, burn = 0 }) {
   const W = 30;
   const H = 22;
   const g = new Uint32Array(W * H);
@@ -557,6 +572,7 @@ function buildProne({ blink = false, t = 0 }) {
   for (const [x, y] of [[5, 16], [4, 17], [19, 16], [20, 17]]) P(x, y, PAL.g);
   P(21 + sc, 18, PAL.g);
   P(22 + sc, 18, col("#e0483b")), P(23 + sc, 19, col("#e0483b"));
+  scorch(g, W, burn);
   const out = g.slice();
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x;
@@ -794,6 +810,7 @@ export class Scene {
     this.lastSquash = -1e9;
     this.lastNewRoach = -1e9;
     this.pendingMourn = 0;
+    this.burn = 0; // qué tan tiznado está (0 a 1): sube en el microondas y se le pasa de a poco
     this.sleepVariant = null;
     // La bombilla parpadea de vez en cuando (cada medio minuto a un par de minutos).
     this.nextFlicker = 20 + Math.random() * 40;
@@ -934,7 +951,8 @@ export class Scene {
     if (this.t - this.lastSquash < 300) s += "; hace poco aplastaron a tu cucaracha mascota y estás muy triste";
     else if (this.t - this.lastNewRoach < 300) s += "; acaba de llegar una cucaracha nueva desde debajo del radiador y es tu nueva amiga";
     if (this.t - this.lastSting < 120) s += "; hace poquito te picó la abejita que vuela por el sótano";
-    if (this.activity === "micro") s += "; te metieron en una caja con ventanita (un microondas apagado); crees que es un ascensor";
+    if (this.activity === "micro") s += "; te metieron en una caja con ventanita que zumba y calienta (un microondas); crees que es un ascensor";
+    else if (this.burn > 0.2) s += "; estás tiznado y te sale humito después de estar en la caja con ventanita";
     if (this.activity === "vr") s += "; estás amarrado al radiador con unos lentes que te muestran flores, árboles, pajaritos, sol y pasto";
     if (last === this.lastToss) s += `; hace un momento te tomaron y te lanzaron por el aire${this.lastFall ? ` y ${FALLS[this.lastFall].label.replace("cayó", "caíste")}` : ""}, quedaste mareado`;
     else if (last === this.lastPet) s += "; hace un momento te hicieron cariño y te gustó mucho";
@@ -1185,6 +1203,13 @@ export class Scene {
 
     this.updateRoach(dt, doing);
     this.updateBee(dt, doing);
+    const inMicro = this.activity === "micro" && ch.spot === "micro" && this.mode === "life";
+    this.burn = inMicro ? Math.min(1, this.burn + dt / 45) : Math.max(0, this.burn - dt / 120);
+    if (inMicro && Math.random() < dt * 0.5) this.sfx("hum");
+    if (!inMicro && this.burn > 0.2 && this.head.x > -100 && Math.random() < dt * this.burn * 2.5) {
+      this.spawn("smoke", this.head.x + (Math.random() - 0.5) * 12, this.head.y);
+    }
+    if (!inMicro && this.burn > 0.4 && doing !== "sleep" && Math.random() < dt * 0.15) this.sfx("cough");
     // la bombilla colgando: péndulo que se va frenando
     this.lamp.av += (-16 * Math.sin(this.lamp.ang) - 0.9 * this.lamp.av) * dt;
     this.lamp.ang += this.lamp.av * dt;
@@ -1397,6 +1422,7 @@ export class Scene {
     if (type === "dust") Object.assign(p, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, max: 3.5 });
     if (type === "z") Object.assign(p, { vx: -3 - Math.random() * 3, vy: -8, max: 2 });
     if (type === "sound") Object.assign(p, { vx: 6, vy: -2, max: 1.2 });
+    if (type === "smoke") Object.assign(p, { vx: (Math.random() - 0.5) * 4, vy: -7, max: 1.6 });
     if (type === "spark2") Object.assign(p, { vx: (Math.random() - 0.5) * 50, vy: -20 - Math.random() * 25, max: 0.7, grav: 120 });
     if (type === "bubble") Object.assign(p, { vx: 0, vy: -10, max: 1.4 });
     if (type === "tear") Object.assign(p, { vx: (Math.random() - 0.5) * 6, vy: 14, max: 0.6 });
@@ -1494,23 +1520,30 @@ export class Scene {
   // ---------- Colgarlo de la cadena ----------
 
   canGrabChain() {
-    return Boolean(this.chain) && (!this.toss || ["down", "soft", "shake"].includes(this.toss.phase));
+    if (!this.chain) return false;
+    if (this.mode === "life" && ACTIVITIES[this.activity]?.keep) return false; // en el microondas o amarrado
+    return !this.toss || ["down", "soft", "shake"].includes(this.toss.phase);
   }
 
   // Qué eslabón está bajo el dedo (-1 si ninguno).
   chainAt(cx, cy) {
     if (!this.chain) return -1;
     const [x, y] = this.toLow(cx, cy);
+    // cerca de cualquier tramo de la cadena (no solo de los eslabones): el más cercano
+    const pts = this.chain.map((q) => proj(q.x, q.y, q.z));
     let best = -1;
     let bestD = 6;
-    for (let i = 3; i < this.chain.length - 2; i++) {
-      const q = this.chain[i];
-      const [sx, sy] = proj(q.x, q.y, q.z);
-      const d = Math.hypot(sx - x, sy - y);
-      if (d < bestD) (bestD = d), (best = i);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, ay] = pts[i];
+      const [bx, by] = pts[i + 1];
+      const L2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
+      const k = clamp(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L2, 0, 1);
+      const d = Math.hypot(ax + (bx - ax) * k - x, ay + (by - ay) * k - y);
+      if (d < bestD) (bestD = d), (best = clamp(Math.round(i + k), 1, pts.length - 3));
     }
     return best;
   }
+
 
   grabChain(i, cx, cy) {
     const ch = this.ch;
@@ -1568,6 +1601,7 @@ export class Scene {
       ts.gi = Math.max(ts.gi, need);
       ts.lenA = need * seg;
       ts.lenB0 = (CHAIN_LINKS - need) * seg;
+      ts.lenB = Math.min(ts.lenB, ts.lenB0);
     }
     if (d > ts.lenA) {
       const k = ts.lenA / d;
@@ -1601,10 +1635,12 @@ export class Scene {
     const v = ts.v;
     // al levantar la mano vas recogiendo cadena: él queda colgando más o menos a esta distancia
     const seg = (CHAIN_LEN + 4) / CHAIN_LINKS;
-    const want = Math.min(ts.lenB0, Math.max(8, G.z - NECK - 4));
-    const links = Math.max(3, Math.round(want / seg));
+    // La cadena entre tu mano y él: si te acercas, recoges lo que queda flojo (nunca de golpe);
+    // si te alejas o subes la mano, lo jala.
+    const now = Math.hypot(P.x - G.x, P.y - G.y, P.z - G.z);
+    ts.lenB = Math.min(ts.lenB, ts.lenB0, Math.max(8, now));
+    const links = clamp(Math.round(ts.lenB / seg), 2, CHAIN_LINKS - ts.gi0);
     ts.gi = CHAIN_LINKS - links;
-    ts.lenB = links * seg;
     v.z -= GRAVITY * dt;
     v.x *= 0.996;
     v.y *= 0.996;
@@ -1707,6 +1743,7 @@ export class Scene {
   // Lo dejas dentro del microondas (apagado): él cree que es un ascensor.
   enterMicro() {
     const ch = this.ch;
+    this.burn = Math.min(1, this.burn + 0.12); // cada vez sale un poco más tostado
     this.toss = null;
     this.mode = "life";
     this.activity = "micro";
@@ -1724,7 +1761,14 @@ export class Scene {
     Object.assign(ch, { x: SPOTS.micro.x + 3, y: SPOTS.micro.y, spot: null, arrived: true, view: "front" });
     this.puff();
     this.goTo(ACTIVITIES[this.activity].spot);
-    this.quip("happy", true);
+    this.sfx("ding");
+    const [hx, hy] = proj(ch.x, ch.y, 24);
+    for (let i = 0; i < Math.round(3 + this.burn * 8); i++) this.spawn("smoke", hx + (Math.random() - 0.5) * 10, hy);
+    if (this.burn > 0.3) {
+      // sale tiznado y mareado, tosiendo humito
+      this.emote = { name: "q", color: col("#9a9a9a"), start: this.t, until: this.t + 2 };
+      setTimeout(() => this.sfx("cough"), 500);
+    } else this.quip("happy", true);
     this.lastInteraction = this.t;
   }
 
@@ -2470,11 +2514,13 @@ export class Scene {
       });
       if (inside) {
         // él adentro, asomado a la ventanita
-        const [wx, wy] = proj(m.x1, (m.y0 + 1.4 + m.y1 - 6.2) / 2, (m.z0 + m.z1) / 2 - 0.5);
+        // el plato gira y él va de un lado al otro, cada vez más tiznado
+        const [wx, wy] = proj(m.x1, (m.y0 + 1.4 + m.y1 - 6.2) / 2 + Math.sin(this.t * 1.3) * 1.5, (m.z0 + m.z1) / 2 - 0.5);
         const X = Math.round(wx);
         const Y = Math.round(wy) + 1;
-        ellipse(b, X, Y, 3.2, 2.4, PAL.g);
-        b.set(X - 4, Y - 1, PAL.g), b.set(X + 4, Y - 1, PAL.G);
+        const skin = tweak(PAL.g, -0.62 * this.burn);
+        ellipse(b, X, Y, 3.2, 2.4, skin);
+        b.set(X - 4, Y - 1, skin), b.set(X + 4, Y - 1, skin);
         b.set(X - 1, Y, PAL.e), b.set(X + 1, Y, PAL.e), b.set(X + 2, Y, PAL.v);
         if (Math.floor(this.t * 0.7) % 4 === 0) b.set(X - 2, Y - 2, col("#ffffff")); // golpecito al vidrio
       }
@@ -2607,13 +2653,13 @@ export class Scene {
       if (seat.pose === "curl") {
         // acurrucado abrazando las rodillas, tendido de lado; respira despacito
         const v = this.sleepVariant || { view: "front", side: 1 };
-        sprite = buildSprite({ view: v.view, pose: "hug", mood: "neutral", blink: true, t });
+        sprite = buildSprite({ view: v.view, pose: "hug", mood: "neutral", blink: true, t, burn: this.burn });
         const breathe = 1 + Math.sin(t * 2) * 0.03;
         map = blitX(b, sprite, sx + nx, sy - 8 + ny, 14, 20, (v.side * Math.PI) / 2, breathe, 1);
       } else {
         // boca abajo con la cara metida en el plato, brazos abiertos como nadando
         const [bx, by] = proj(BOWL.x, BOWL.y, 0);
-        sprite = buildSprite({ view: "back", pose: "flail", frame: Math.floor(t * 2) % 2, t });
+        sprite = buildSprite({ view: "back", pose: "flail", frame: Math.floor(t * 2) % 2, t, burn: this.burn });
         // tendido en el piso: el cuerpo se ve acortado hacia atrás
         map = blitX(b, sprite, bx + nx, by - 2 + ny, 14, 8, Math.PI + Math.sin(t * 1.5) * 0.05, 1, 0.6);
       }
@@ -2627,7 +2673,6 @@ export class Scene {
       return;
     }
 
-    if (atSpot && act.mood === "cry" && Math.random() < 0.12) this.spawn("tear", fx + (Math.random() < 0.5 ? -4 : 5) + nx, fy - 18 + ny);
     // tomando agua: lengüetazos con la cabeza hacia el plato
     if (atSpot && act.lap) {
       mouth = Math.sin(t * 9) > 0 ? 1 : 0;
@@ -2640,7 +2685,7 @@ export class Scene {
     let sprite;
     let mirror = false;
     if (seat?.pose === "prone") {
-      sprite = buildProne({ blink: ch.blink > 0, t });
+      sprite = buildProne({ blink: ch.blink > 0, t, burn: this.burn });
     } else {
       let pose = seat ? seat.pose : ch.moving ? "walk" : "stand";
       const frame = ch.frame;
@@ -2656,6 +2701,7 @@ export class Scene {
         t,
         flip: ch.mirror,
         mirrorAt: Math.floor(t / 5) % 2 ? "us" : "self", // a ratos te apunta con el espejo, a ratos se mira
+        burn: this.burn,
       });
       mirror = ch.mirror;
     }
@@ -2678,6 +2724,14 @@ export class Scene {
     blit(b, sprite, fx + tilt + nx, fy + ny, mirror);
     const x0 = Math.round(fx + tilt + nx) - (mirror ? sprite.w - 1 - sprite.ax : sprite.ax);
     const y0 = Math.round(fy + ny) - sprite.ay;
+    if (atSpot && act.mood === "cry" && Math.random() < 0.15) {
+      // las lágrimas salen justo debajo de sus ojos
+      const sp2 = SPOTS[this.activity];
+      const drop = sp2.pose === "kneel" ? 5 : sp2.pose === "crouch" ? 4 : 0;
+      const eye = Math.random() < 0.5 ? 8 : 16;
+      const ex = mirror ? sprite.w - 1 - (1 + eye + ch.look + 1) : 1 + eye + ch.look + 1;
+      this.spawn("tear", x0 + ex, y0 + 2 + 11 + drop);
+    }
     if (arm === "strapped") {
       // correas negras desde cada muñeca hasta las aletas del radiador (hacia atrás, en diagonal)
       for (const [cx, cy] of [[x0 + 5, y0 + 14], [x0 + 22, y0 + 20]]) {
@@ -2697,6 +2751,7 @@ export class Scene {
     const sq = ts.squash;
     let view = "front";
     let pose = "stand";
+    let arm = "none";
     let mood = "surprised";
     let frame = Math.floor(t * 12) % 4;
     let ang = 0;
@@ -2718,8 +2773,14 @@ export class Scene {
       if (len < 2) (dx = 0), (dy = -1);
       else (dx /= len), (dy /= len);
       ang = Math.atan2(dx, -dy);
-      // con los pies en el piso solo se inclina hacia donde lo jalas
-      if (ts.p.z <= NECK + 0.5) ang = clamp(ang, -0.5, 0.5);
+      // con los pies en el piso: lo arrastras; camina a tropezones inclinado hacia tu mano
+      if (ts.p.z <= NECK + 0.5) {
+        ang = clamp(ang, -0.5, 0.5);
+        const moving = Math.hypot(ts.v.x, ts.v.y) > 4;
+        pose = moving ? "walk" : "stand";
+        frame = Math.floor(t * 10) % 4;
+        arm = "reach";
+      }
       pivX = 13.5; // la argolla del collar
       pivY = 18.5;
       at = [px, py];
@@ -2804,7 +2865,7 @@ export class Scene {
     const sh = clamp(1 - ch.z / 70, 0.45, 1);
     for (let y = -2; y <= 2; y++) for (let x = -12; x <= 12; x++) if ((x / (6.5 * sh * wide)) ** 2 + (y / (2.4 * sh)) ** 2 <= 1) b.dim(shx + x, shy + y, 0.3 * sh);
 
-    const sprite = buildSprite({ view, pose, frame, mood, t });
+    const sprite = buildSprite({ view, pose, frame, mood, t, arm, burn: this.burn });
     const map = blitX(b, sprite, at[0], at[1], pivX, pivY, ang, sx, sy);
     this.dispAng = ang;
     const [ax, ay] = map(sprite.tie.x + 0.5, sprite.tie.y + 0.5);
@@ -2897,7 +2958,11 @@ export class Scene {
       const wob = Math.round(Math.sin(p.life * 5 + p.seed) * 1.5);
       if (p.type === "heart") glyph(b, "heart", p.x + wob - 2, p.y, col("#ff6b8a"), k < 0.7 ? col("#ffffff") : 0);
       else if (p.type === "z") glyph(b, "z", p.x + wob, p.y, col("#cfd6e6"));
-      else if (p.type === "spark2") {
+      else if (p.type === "smoke") {
+        const c = col(k < 0.4 ? "#8a8a86" : k < 0.75 ? "#6a6a66" : "#4e4e4b");
+        b.set(p.x + wob, p.y, c);
+        if (k > 0.3) b.set(p.x + wob + 1, p.y, c), b.set(p.x + wob, p.y - 1, c);
+      } else if (p.type === "spark2") {
         b.set(p.x, p.y, col(k < 0.4 ? "#ffffff" : "#ffd36b"));
       } else if (p.type === "bubble") {
         b.set(p.x + wob, p.y, col("#cfeaff"));
