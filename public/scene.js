@@ -545,6 +545,9 @@ const SPOTS = {
 const HUB = { x: 50, y: 48 };
 const BULB = { x: 48, y: 48, z: 54 };
 const CHAIN_ANCHOR = { x: 70, y: 5, z: 4 };
+const CHAIN_FLOOR = { x: 70, y: 8 }; // donde la cadena toca el piso junto al radiador
+const CHAIN_LEN = 98; // más allá de esto la cadena se tensa y no lo deja avanzar
+const GRAVITY = 330;
 
 const ACTIVITIES = {
   wall: { spot: "bucket", label: "viendo la pared", thoughts: true },
@@ -609,7 +612,12 @@ export class Scene {
       nextBlink: 2,
       blink: 0,
       look: 0,
+      z: 0, // altura cuando lo tomas o lo lanzas
     };
+    this.toss = null; // {phase: held | air | dizzy}
+    this.lastToss = -1e9;
+    this.chainTautAt = -1e9;
+    this.chainYankAt = -1e9;
     this.mode = "life";
     this.activityUntil = this.activityDuration(this.activity);
     this.mood = "neutral";
@@ -663,6 +671,7 @@ export class Scene {
   }
 
   statusLabel() {
+    if (this.toss) return { held: "en tu mano", air: "volando", dizzy: "mareado" }[this.toss.phase];
     if (this.t < this.pettingUntil + 1.5) return "recibiendo cariño";
     if (this.t < this.hurtUntil) return "le dolió";
     if (this.mode === "work") return "trabajando en tu proyecto";
@@ -674,7 +683,10 @@ export class Scene {
   activityLabel() {
     let s = ACTIVITIES[this.activity]?.label || "en el rincón";
     const recent = (when) => this.t - when < 120;
-    if (recent(this.lastPet) && this.lastPet > this.lastHit) s += "; hace un momento te hicieron cariño y te gustó mucho";
+    const last = Math.max(this.lastPet, this.lastHit, this.lastToss);
+    if (!recent(last)) return s;
+    if (last === this.lastToss) s += "; hace un momento te tomaron y te lanzaron por el aire, la cadena te tironeó y quedaste mareado";
+    else if (last === this.lastPet) s += "; hace un momento te hicieron cariño y te gustó mucho";
     else if (recent(this.lastHit)) s += "; hace un momento te dieron un golpecito y te dolió un poco (no guardas rencor)";
     return s;
   }
@@ -785,7 +797,9 @@ export class Scene {
     const ch = this.ch;
 
     ch.moving = false;
-    if (!ch.arrived) {
+    if (this.toss) {
+      this.updateToss(dt);
+    } else if (!ch.arrived) {
       if (ch.seat && ch.sitT > 0) {
         ch.sitT = Math.max(0, ch.sitT - dt * 4);
         if (ch.sitT === 0) ch.seat = null;
@@ -828,7 +842,7 @@ export class Scene {
     }
 
     // Su rutina: cuando termina una actividad, elige otra.
-    if (this.mode === "life" && ch.arrived && t > this.activityUntil) {
+    if (this.mode === "life" && !this.toss && ch.arrived && t > this.activityUntil) {
       this.activity = this.pickActivity();
       this.activityUntil = this.activityDuration(this.activity);
       this.goTo(ACTIVITIES[this.activity].spot);
@@ -865,7 +879,7 @@ export class Scene {
     if (!ch.moving && Math.random() < dt * 0.3) ch.look = this.mode === "attend" ? 0 : Math.floor(Math.random() * 3) - 1;
 
     // Lo que pasa en cada actividad
-    const doing = this.mode === "life" && ch.arrived && (!ch.seat || ch.sitT > 0.9) ? this.activity : null;
+    const doing = this.mode === "life" && !this.toss && ch.arrived && (!ch.seat || ch.sitT > 0.9) ? this.activity : null;
     if (doing === "wall" && t > this.nextIdea) {
       this.idea = IDEA_NAMES[Math.floor(Math.random() * IDEA_NAMES.length)];
       this.nextIdea = t + 4 + Math.random() * 3;
@@ -931,6 +945,7 @@ export class Scene {
     if (type === "dust") Object.assign(p, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, max: 3.5 });
     if (type === "z") Object.assign(p, { vx: -3 - Math.random() * 3, vy: -8, max: 2 });
     if (type === "sound") Object.assign(p, { vx: 6, vy: -2, max: 1.2 });
+    if (type === "puff") Object.assign(p, { vx: (Math.random() - 0.5) * 30, vy: -4 - Math.random() * 6, max: 0.4 });
     if (type === "star") {
       const a = Math.random() * Math.PI * 2;
       Object.assign(p, { vx: Math.cos(a) * 30, vy: Math.sin(a) * 22 - 8, max: 0.45 });
@@ -956,8 +971,23 @@ export class Scene {
     canvas.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       const multi = this.touches.size > 0;
-      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, on: this.hitTest(e.clientX, e.clientY), multi });
-      if (multi) for (const p of this.touches.values()) p.multi = true; // dos dedos = zoom
+      const p = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, on: this.hitTest(e.clientX, e.clientY), multi, grabbed: false };
+      this.touches.set(e.pointerId, p);
+      if (multi) {
+        // dos dedos = zoom: si lo tenías tomado, lo suelta
+        for (const q of this.touches.values()) {
+          q.multi = true;
+          clearTimeout(q.timer);
+          if (q.grabbed) (q.grabbed = false), this.release(true);
+        }
+      } else if (p.on) {
+        // mantener presionado sin mover = tomarlo
+        p.timer = setTimeout(() => {
+          if (this.touches.get(e.pointerId) !== p || p.moved || p.multi) return;
+          p.grabbed = true;
+          this.grab(p.x, p.y);
+        }, 380);
+      }
     });
     canvas.addEventListener("pointermove", (e) => {
       const p = this.touches.get(e.pointerId);
@@ -965,18 +995,201 @@ export class Scene {
       const d = Math.hypot(e.clientX - p.x, e.clientY - p.y);
       p.x = e.clientX;
       p.y = e.clientY;
-      if (!p.moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 6) p.moved = true;
+      if (p.grabbed) return this.drag(e.clientX, e.clientY);
+      if (!p.moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 6) (p.moved = true), clearTimeout(p.timer);
       if (p.moved && p.on && this.hitTest(e.clientX, e.clientY, 4)) this.pet(d);
     });
     const lift = (e) => {
       const p = this.touches.get(e.pointerId);
       if (!p) return;
       this.touches.delete(e.pointerId);
+      clearTimeout(p.timer);
+      if (p.grabbed) return this.release(e.type !== "pointerup");
       if (e.type === "pointerup" && p.on && !p.moved && !p.multi && performance.now() - p.t0 < 350) this.hit(e.clientX, e.clientY);
     };
     canvas.addEventListener("pointerup", lift);
     canvas.addEventListener("pointercancel", lift);
     canvas.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && lift(e));
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault()); // mantener presionado no abre menús
+  }
+
+  // ---------- Tomarlo, arrastrarlo y lanzarlo ----------
+
+  grab(cx, cy) {
+    const ch = this.ch;
+    const [lx, ly] = this.toLow(cx, cy);
+    const z = this.toss ? ch.z : ch.seat ? ch.seat.z * ease(ch.sitT) : 0;
+    const [fx, fy] = proj(ch.x, ch.y, z);
+    Object.assign(ch, { seat: null, sitT: 0, path: [], arrived: true, moving: false, view: "front", mirror: false, z });
+    this.toss = { phase: "held", fx: lx, fy: ly, off: [fx - lx, fy - ly], lift: Math.min(1, z / 10), samples: [[performance.now(), lx, ly]], said: false };
+    this.flinchUntil = 0;
+    this.pettingUntil = 0;
+    navigator.vibrate?.(12);
+    this.quip(["¡eh!", "¿a dónde vamos?", "¡uy, qué alto!"]);
+    this.lastInteraction = this.t;
+  }
+
+  drag(cx, cy) {
+    const ts = this.toss;
+    if (!ts || ts.phase !== "held") return;
+    const [lx, ly] = this.toLow(cx, cy);
+    ts.fx = lx;
+    ts.fy = ly;
+    ts.samples.push([performance.now(), lx, ly]);
+    if (ts.samples.length > 12) ts.samples.shift();
+    this.lastInteraction = this.t;
+  }
+
+  // Al soltarlo, sale volando con la velocidad del dedo (si el dedo estaba quieto, solo cae).
+  release(drop = false) {
+    const ts = this.toss;
+    if (!ts || ts.phase !== "held") return;
+    const now = performance.now();
+    let vsx = 0;
+    let vsy = 0;
+    const recent = ts.samples.filter(([tm]) => now - tm < 120);
+    if (!drop && recent.length >= 2 && now - recent[recent.length - 1][0] < 80) {
+      const [t0, x0, y0] = recent[0];
+      const [t1, x1, y1] = recent[recent.length - 1];
+      const dts = Math.max(0.016, (t1 - t0) / 1000);
+      vsx = (x1 - x0) / dts;
+      vsy = (y1 - y0) / dts;
+    }
+    Object.assign(ts, { phase: "air", vx: 0, vy: 0, vz: 0, maxImpact: 0 });
+    const speed = Math.hypot(vsx, vsy);
+    if (speed < 40) return;
+    const k = Math.min(1, 320 / speed);
+    vsx *= k;
+    vsy *= k;
+    // lo que el dedo sube se vuelve altura; el resto, avance por el piso
+    const vz = Math.max(0, -vsy * 0.55) + 40;
+    const along = vsy + vz;
+    ts.vx = (vsx + 2 * along) / 2;
+    ts.vy = (2 * along - vsx) / 2;
+    ts.vz = vz;
+    this.lastToss = this.t;
+    if (speed > 150) this.quip(["¡waaa!", "¡wiii!", "¡aaah!"], true);
+  }
+
+  updateToss(dt) {
+    const ch = this.ch;
+    const ts = this.toss;
+    const t = this.t;
+    if (ts.phase === "held") {
+      ts.lift = Math.min(1, ts.lift + dt * 6);
+      const z = 10 * ease(ts.lift);
+      // los pies quedan donde los sostiene el dedo; con la altura, su sombra queda abajo
+      const u = ts.fx + ts.off[0] - OX;
+      const w = 2 * (ts.fy + ts.off[1] - OY + z);
+      ch.x = (u + w) / 2;
+      ch.y = (w - u) / 2;
+      ch.z = z;
+      this.keepInRoom(ts);
+      if (this.keepOnChain(ts) && !ts.said) {
+        ts.said = true;
+        this.quip(["la cadena no llega más…", "¡ay, la cadena!"], true);
+      }
+    } else if (ts.phase === "air") {
+      ts.vz -= GRAVITY * dt;
+      ch.x += ts.vx * dt;
+      ch.y += ts.vy * dt;
+      ch.z += ts.vz * dt;
+      this.keepInRoom(ts);
+      this.keepOnChain(ts);
+      if (ch.z <= 0) {
+        ch.z = 0;
+        const impact = -ts.vz;
+        ts.maxImpact = Math.max(ts.maxImpact, impact);
+        if (impact > 70) {
+          // rebota
+          ts.vz = impact * 0.35;
+          ts.vx *= 0.55;
+          ts.vy *= 0.55;
+          this.puff();
+        } else {
+          const hard = ts.maxImpact > 150;
+          ts.phase = "dizzy";
+          ts.until = t + (hard ? 2.4 : 0.7);
+          ts.hard = hard;
+          if (hard) {
+            this.puff();
+            this.quip(["todo da vueltas…", "uy… qué mareo…"], true);
+          }
+        }
+      }
+    } else if (ts.phase === "dizzy" && t > ts.until) {
+      this.toss = null;
+      ch.z = 0;
+      // vuelve a lo que estaba haciendo
+      const target = this.mode === "work" ? "drawing" : this.mode === "attend" ? "center" : ACTIVITIES[this.activity].spot;
+      ch.spot = null;
+      this.goTo(target);
+    }
+  }
+
+  keepInRoom(ts) {
+    const ch = this.ch;
+    for (const [k, v] of [["x", "vx"], ["y", "vy"]]) {
+      const lo = 5;
+      const hi = 91;
+      if (ch[k] < lo || ch[k] > hi) {
+        ch[k] = clamp(ch[k], lo, hi);
+        if (ts.phase === "air" && Math.abs(ts[v]) > 20) {
+          ts[v] = -ts[v] * 0.4; // choca con la pared y rebota
+          this.puff();
+        } else if (ts.phase === "air") ts[v] = 0;
+      }
+    }
+    if (ch.z > 60) {
+      ch.z = 60;
+      if (ts.vz > 0) ts.vz = 0;
+    }
+  }
+
+  // La cadena lo sujeta del tobillo: no puede alejarse del radiador más que su largo.
+  keepOnChain(ts) {
+    const ch = this.ch;
+    const dx = ch.x - 1.5 - CHAIN_FLOOR.x;
+    const dy = ch.y + 1 - CHAIN_FLOOR.y;
+    const dz = ch.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d <= CHAIN_LEN) return false;
+    const k = CHAIN_LEN / d;
+    ch.x = CHAIN_FLOOR.x + 1.5 + dx * k;
+    ch.y = CHAIN_FLOOR.y - 1 + dy * k;
+    ch.z = dz * k;
+    this.chainTautAt = this.t;
+    if (ts.phase === "air") {
+      const nx = dx / d;
+      const ny = dy / d;
+      const nz = dz / d;
+      const out = ts.vx * nx + ts.vy * ny + ts.vz * nz;
+      if (out > 0) {
+        // el tirón de la cadena lo frena en seco y lo devuelve un poquito
+        ts.vx -= nx * out * 1.3;
+        ts.vy -= ny * out * 1.3;
+        ts.vz -= nz * out * 1.3;
+        if (out > 60) {
+          this.chainYankAt = this.t;
+          navigator.vibrate?.(20);
+          if (!ts.said) (ts.said = true), this.quip(["¡uf! la cadena…", "¡ay! me tironeó"], true);
+        }
+      }
+    }
+    return true;
+  }
+
+  puff() {
+    const [x, y] = proj(this.ch.x, this.ch.y, 0);
+    for (let i = 0; i < 5; i++) this.spawn("puff", x, y);
+  }
+
+  // Frasecita corta si no está diciendo otra cosa (force: aunque ya haya dicho algo así hace poco).
+  quip(lines, force = false) {
+    // no interrumpe una respuesta del chat que todavía se está escribiendo
+    const busy = this.thinking || !this.speech.done;
+    if (busy || (!force && this.speech.active)) return;
+    this.speak(lines[Math.floor(Math.random() * lines.length)]);
   }
 
   // Un toque rápido: se encoge, le salen estrellitas y le duele un rato.
@@ -1187,23 +1400,28 @@ export class Scene {
   // La cadena, tirada en el piso desde el radiador hasta su tobillo, con holgura.
   drawChain(b) {
     if (!this.ankle) return;
-    const [ax, ay] = proj(CHAIN_ANCHOR.x, CHAIN_ANCHOR.y, CHAIN_ANCHOR.z);
-    const [fx, fy] = proj(CHAIN_ANCHOR.x, CHAIN_ANCHOR.y + 3, 0);
     const ch = this.ch;
-    const end = { x: ch.x - 1.5, y: ch.y + 1 };
-    const pts = [[ax, ay], [fx, fy]];
-    const n = 24;
-    const dx = end.x - CHAIN_ANCHOR.x;
-    const dy = end.y - (CHAIN_ANCHOR.y + 3);
+    const [ax, ay] = proj(CHAIN_ANCHOR.x, CHAIN_ANCHOR.y, CHAIN_ANCHOR.z);
+    const F = CHAIN_FLOOR;
+    const pz = this.toss ? ch.z : 0;
+    const dx = ch.x - 1.5 - F.x;
+    const dy = ch.y + 1 - F.y;
     const len = Math.hypot(dx, dy) || 1;
-    const slack = clamp(14 - len * 0.08, 3, 12);
+    // qué tan estirada está: 0 = floja en el piso, 1 = tensa y recta
+    const taut = clamp((Math.hypot(dx, dy, pz) - (CHAIN_LEN - 14)) / 13, 0, 1);
+    const slack = clamp(14 - len * 0.08, 3, 12) * (1 - taut);
+    const yank = this.t - this.chainYankAt < 0.25;
+    const pts = [[ax, ay], proj(F.x, F.y, 0)];
+    const n = 24;
     for (let i = 1; i <= n; i++) {
       const k = i / n;
-      const off = Math.sin(Math.PI * k) * slack;
-      pts.push(proj(CHAIN_ANCHOR.x + dx * k + (-dy / len) * off, CHAIN_ANCHOR.y + 3 + dy * k + (dx / len) * off, 0));
+      const off = Math.sin(Math.PI * k) * slack + (yank ? Math.sin(k * 30 + this.t * 80) * 0.8 : 0);
+      // floja: queda en el piso y sube solo al final; tensa: línea recta hasta el tobillo
+      const z = Math.max(0, pz * k - (1 - taut) * pz * Math.sin(Math.PI * k) * 0.9);
+      pts.push(proj(F.x + dx * k + (-dy / len) * off, F.y + dy * k + (dx / len) * off, z));
     }
     pts.push([this.ankle.x, this.ankle.y]);
-    const c1 = col("#7d8590");
+    const c1 = taut > 0.9 ? col("#a3abb6") : col("#7d8590");
     const c2 = col("#4d535b");
     let step = 0;
     for (let i = 0; i < pts.length - 1; i++) {
@@ -1293,10 +1511,11 @@ export class Scene {
     const ch = this.ch;
     const t = this.t;
     const seat = ch.seat && ch.sitT > 0.5 ? ch.seat : null;
-    const z = ch.seat ? ch.seat.z * ease(ch.sitT) : 0;
+    const toss = this.toss;
+    const z = toss ? ch.z : ch.seat ? ch.seat.z * ease(ch.sitT) : 0;
     const speaking = this.speech.shown < this.speech.full.length;
     const mood = this.thinking ? "thinking" : this.mood;
-    const act = this.mode === "life" && ch.arrived ? ACTIVITIES[this.activity] : null;
+    const act = this.mode === "life" && ch.arrived && !toss ? ACTIVITIES[this.activity] : null;
     let arm = "none";
     if (act?.arm && act.spot === ch.spot) arm = act.arm;
     else if (!seat && ch.arrived && this.mode === "attend") {
@@ -1316,17 +1535,23 @@ export class Scene {
     let face = asleep || act?.spot === "corner" ? "sad" : mood;
     if (petting) face = "happy";
     if (flinch) face = "hurt";
+    if (toss) face = toss.phase === "dizzy" ? "hurt" : "surprised";
 
     let sprite;
     let mirror = false;
     if (seat?.pose === "prone") {
       sprite = buildProne({ blink: ch.blink > 0, t });
     } else {
-      const pose = seat ? seat.pose : ch.moving ? "walk" : "stand";
+      let pose = seat ? seat.pose : ch.moving ? "walk" : "stand";
+      let frame = ch.frame;
+      if (toss) {
+        if (toss.phase === "dizzy") pose = "crouch";
+        else (pose = "walk"), (frame = Math.floor(t * 12) % 4); // pataleando en el aire
+      }
       sprite = buildSprite({
         view: seat ? seat.view : ch.view,
         pose,
-        frame: ch.frame,
+        frame,
         mood: face,
         blink: !flinch && !petting && (asleep || ch.blink > 0),
         mouth,
@@ -1339,11 +1564,13 @@ export class Scene {
     }
     // sombra
     const [sx, sy] = proj(ch.x, ch.y, 0);
-    for (let y = -2; y <= 2; y++) for (let x = -6; x <= 6; x++) if ((x / 6.5) ** 2 + (y / 2.4) ** 2 <= 1) b.dim(sx + x, sy + y, 0.3);
+    const sh = clamp(1 - z / 70, 0.45, 1); // más arriba, sombra más chica
+    for (let y = -2; y <= 2; y++) for (let x = -6; x <= 6; x++) if ((x / (6.5 * sh)) ** 2 + (y / (2.4 * sh)) ** 2 <= 1) b.dim(sx + x, sy + y, 0.3 * sh);
     // un poquito de cabeza ladeada al escuchar los tubos
     let tilt = arm === "ear" ? -1 : 0;
     if (flinch) tilt += Math.floor(t * 30) % 2 ? 1 : -1; // se sacude del golpe
     else if (petting) tilt += Math.round(Math.sin(t * 6)); // se acurruca en tu mano
+    else if (toss?.phase === "held" && t - this.chainTautAt < 0.1) tilt += Math.floor(t * 24) % 2; // forcejea con la cadena
     blit(b, sprite, fx + tilt, fy, mirror);
     const x0 = Math.round(fx + tilt) - (mirror ? sprite.w - 1 - sprite.ax : sprite.ax);
     const y0 = Math.round(fy) - sprite.ay;
@@ -1397,7 +1624,9 @@ export class Scene {
       const wob = Math.round(Math.sin(p.life * 5 + p.seed) * 1.5);
       if (p.type === "heart") glyph(b, "heart", p.x + wob - 2, p.y, col("#ff6b8a"), k < 0.7 ? col("#ffffff") : 0);
       else if (p.type === "z") glyph(b, "z", p.x + wob, p.y, col("#cfd6e6"));
-      else if (p.type === "star") {
+      else if (p.type === "puff") {
+        if (k < 0.8) b.set(p.x, p.y, col("#8f8f86")), b.set(p.x + 1, p.y, col("#6f6f68"));
+      } else if (p.type === "star") {
         const c = k < 0.5 ? col("#ffffff") : col("#ffe066");
         b.set(p.x, p.y, c), b.set(p.x - 1, p.y, col("#ffe066")), b.set(p.x + 1, p.y, col("#ffe066")), b.set(p.x, p.y - 1, col("#ffe066")), b.set(p.x, p.y + 1, col("#ffe066"));
       } else if (p.type === "spark") b.set(p.x, p.y, col(["#e0483b", "#3b82e0", "#ffd84a"][Math.floor(p.seed) % 3]));
@@ -1410,6 +1639,14 @@ export class Scene {
   }
 
   drawEmote(b) {
+    if (this.toss?.phase === "dizzy" && this.toss.hard) {
+      for (let i = 0; i < 3; i++) {
+        const a = this.t * 6 + i * 2.1;
+        const x = this.head.x + Math.cos(a) * 8;
+        const y = this.head.y - 2 + Math.sin(a) * 2;
+        b.set(x, y, col("#ffe066")), b.set(x - 1, y, col("#ffe066")), b.set(x + 1, y, col("#ffe066")), b.set(x, y - 1, col("#ffe066")), b.set(x, y + 1, col("#ffe066"));
+      }
+    }
     const e = this.emote;
     if (!e || this.t > e.until) return;
     const pop = this.t - e.start < 0.15 ? 2 : 0;

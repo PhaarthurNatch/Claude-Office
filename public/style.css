@@ -52,6 +52,9 @@ html, body {
   image-rendering: pixelated;
   cursor: pointer;
   touch-action: none; /* el zoom con dos dedos lo maneja la app */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   transform-origin: 0 0;
 }
 
