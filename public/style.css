@@ -457,3 +457,7 @@ html, body {
   font: 13px var(--pixel);
   cursor: pointer;
 }
+
+/* Números del contador más legibles (el 5 de la letra pixelada parecía una S) */
+.usage-label,
+.usage b { font-family: "Nunito", system-ui, sans-serif; font-weight: 800; font-size: 11px; }

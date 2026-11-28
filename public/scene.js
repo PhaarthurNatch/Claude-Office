@@ -209,7 +209,7 @@ function glyph(b, name, x, y, c, outline) {
 
 // ---------- El duende (sprite generado por código) ----------
 // Un duendecito propio: cabeza grande y ovalada, orejas largas un poco caídas, ojos negros grandes
-// y separados, cuerpo flaquito, un trapo gris de taparrabos, curitas y un grillete en el tobillo.
+// y separados, cuerpo flaquito, un trapo gris de taparrabos, curitas y un collar negro con cadena.
 
 const PAL = {
   o: col("#141b10"), // contorno
@@ -224,8 +224,10 @@ const PAL = {
   R: col("#6c6c64"),
   b: col("#e8c39e"), // curita
   B: col("#c99b74"),
-  s: col("#9aa0a6"), // grillete
+  s: col("#9aa0a6"), // argolla del collar
   S: col("#5a6068"),
+  k: col("#141414"), // collar negro
+  K: col("#3a3a3a"),
   y: col("#ffd84a"), // crayón amarillo
   v: col("#6e4a8e"), // ojo morado
   V: col("#4b3066"),
@@ -257,11 +259,12 @@ export function buildSprite(o = {}) {
   const back = view === "back";
   const walk = pose === "walk";
   const sit = pose === "sit";
-  const crouch = pose === "crouch";
+  const crouch = pose === "crouch" || pose === "kneel"; // kneel: arrodillado, inclinado hacia adelante
   const hug = pose === "hug";
   const dangle = pose === "dangle"; // colgando de tu dedo
   const flail = pose === "flail"; // brazos y piernas abiertos, volando
-  const drop = crouch ? 4 : hug ? 6 : 0; // cuánto baja el cuerpo
+  const drop = pose === "kneel" ? 5 : crouch ? 4 : hug ? 6 : 0; // cuánto baja el cuerpo
+  const special = dangle || flail || arm === "strapped"; // brazos que se dibujan aparte
   const bob = walk && frame % 2 === 1 ? -1 : 0;
   const P = (x, y, c) => {
     const X = x + SX;
@@ -288,13 +291,11 @@ export function buildSprite(o = {}) {
     const k = frame % 2;
     for (let y = 24; y <= 26; y++) P(11, y, PAL.g), P(14, y, PAL.G);
     for (let y = 27; y <= 29; y++) P(11 - k, y, PAL.g), P(15 - k, y, PAL.G);
-    P(10 - k, 27, PAL.s), P(12 - k, 27, PAL.S);
   } else if (flail) {
     // piernas abiertas
     const k = frame % 2;
     for (const [x, y] of [[11, 24], [10, 25], [9, 26], [8, 27 - k], [7, 27 - k]]) P(x, y, PAL.g);
     for (const [x, y] of [[14, 24], [15, 25], [16, 26], [17, 26 + k], [18, 26 + k]]) P(x, y, PAL.G);
-    P(9, 25, PAL.s), P(10, 26, PAL.S);
   } else {
     const lUp = walk && frame === 0 ? 1 : 0;
     const rUp = walk && frame === 2 ? 1 : 0;
@@ -302,10 +303,7 @@ export function buildSprite(o = {}) {
     for (let y = 24; y <= 27 - rUp; y++) P(14, y, PAL.G);
     P(10, 28 - lUp, PAL.g), P(11, 28 - lUp, PAL.g);
     P(14, 28 - rUp, PAL.G), P(15, 28 - rUp, PAL.G);
-    // grillete en el tobillo izquierdo
-    P(10, 27 - lUp, PAL.s), P(11, 27 - lUp, PAL.s), P(12, 27 - lUp, PAL.S);
   }
-  if ((sit && !back) || crouch) P(10, sit ? 24 : 27, PAL.s), P(11, sit ? 24 : 27, PAL.S);
 
   // Trapo gris de taparrabos
   for (let x = 10; x <= 15; x++) {
@@ -333,8 +331,8 @@ export function buildSprite(o = {}) {
     for (let x = 9; x <= 16; x++) U(x, 19, x === 9 || x === 16 ? PAL.G : PAL.g);
     U(9, 18, PAL.g), U(16, 18, PAL.G);
   } else {
-    if (!dangle && !flail && (arm !== "reach" || back)) leftArm();
-    if (!dangle && !flail && (["none", "pet"].includes(arm) || back)) rightArm();
+    if (!special && (arm !== "reach" || back)) leftArm();
+    if (!special && (["none", "pet", "mirror"].includes(arm) || back)) rightArm();
     if (arm === "pet" && !back) {
       for (const [x, y] of [[16, 16], [17, 17], [18, 18], [19, 19]]) U(x, y, PAL.G);
       U(20, 20, PAL.g);
@@ -369,6 +367,15 @@ export function buildSprite(o = {}) {
   const sway = Math.sin(t * 2) > 0.5 ? 1 : 0;
   U(12 + sway, -1, PAL.g), U(13, 0, PAL.g); // pelito
 
+  // Collar negro y grueso en el cuello, con la argolla donde se engancha la cadena
+  for (let x = 8; x <= 17; x++) U(x, 14, x % 3 === 0 ? PAL.K : PAL.k), U(x, 15, PAL.k);
+  U(12, 16, PAL.s), U(13, 16, PAL.S);
+
+  if (arm === "strapped") {
+    // brazos abiertos, amarrados al radiador con correas negras en las muñecas
+    for (const [x, y] of [[9, 16], [8, 16], [7, 15], [6, 15], [5, 15], [4, 14]]) U(x, y, PAL.g), U(25 - x, y, PAL.G);
+    for (const x of [5, 20]) U(x, 14, PAL.k), U(x, 15, PAL.k), U(x, 16, PAL.k);
+  }
   if (dangle || flail) {
     // brazos arriba (colgando) o abiertos (volando), moviéndose
     const w = frame % 2;
@@ -410,7 +417,18 @@ export function buildSprite(o = {}) {
       U(x + 1, 10 - up, PAL.e);
       U(x, 8 - up, PAL.w);
     };
-    if (mood === "dizzy") {
+    if (mood === "vr") {
+      // lentes de realidad virtual: caja oscura sobre los ojos, con correa
+      for (let x = 2; x <= 23; x++) U(x, 8, PAL.k);
+      for (let y = 6; y <= 10; y++) for (let x = 6; x <= 19; x++) U(x, y, y === 6 || y === 10 || x === 6 || x === 19 ? PAL.k : col("#3d4149"));
+      for (let x = 8; x <= 17; x++) U(x, 7, col("#5c6270"));
+      U(12, 3, PAL.k), U(12, 4, PAL.k), U(12, 5, PAL.k), U(13, 3, PAL.k), U(13, 4, PAL.k), U(13, 5, PAL.k);
+    } else if (mood === "cry") {
+      // ojos apretados de pena y lagrimitas que caen
+      for (const x of [le, re]) U(x, 9, PAL.e), U(x + 1, 8, PAL.e), U(x + 2, 9, PAL.e);
+      const drip = Math.floor(t * 4) % 3;
+      for (const x of [le + 1, re + 1]) U(x, 10, col("#8fd0ff")), U(x, 11 + drip, col("#8fd0ff"));
+    } else if (mood === "dizzy") {
       // ojos de mareo: x x
       for (const x of [le, re]) U(x, 7, PAL.e), U(x + 2, 7, PAL.e), U(x + 1, 8, PAL.e), U(x, 9, PAL.e), U(x + 2, 9, PAL.e);
     } else if (mood === "hurt") {
@@ -433,16 +451,51 @@ export function buildSprite(o = {}) {
     }
     // ojeras de cansancio
     for (const x of [le, re]) if (x !== hurt) U(x, 11, PAL.G), U(x + 2, 11, PAL.G);
-    if (mood === "sad") U(le - 1, 6, PAL.G), U(le, 5, PAL.G), U(re + 3, 6, PAL.G), U(re + 2, 5, PAL.G);
+    if (mood === "sad" || mood === "cry") U(le - 1, 6, PAL.G), U(le, 5, PAL.G), U(re + 3, 6, PAL.G), U(re + 2, 5, PAL.G);
 
     let mouthPx;
-    if (mood === "hurt" || mood === "dizzy") mouthPx = [[11, 13, PAL.m], [12, 12, PAL.m], [13, 13, PAL.m], [14, 12, PAL.m]];
+    if (mood === "vr") mouthPx = [[11, 12, PAL.M], [12, 13, PAL.M], [13, 13, PAL.M], [14, 12, PAL.M]];
+    else if (mood === "cry") mouthPx = [[11, 13, PAL.m], [12, 12, PAL.m], [13, 12, PAL.m], [14, 13, PAL.m]];
+    else if (mood === "hurt" || mood === "dizzy") mouthPx = [[11, 13, PAL.m], [12, 12, PAL.m], [13, 13, PAL.m], [14, 12, PAL.m]];
     else if (mouth > 0.5) mouthPx = [[12, 12, PAL.M], [13, 12, PAL.M], [12, 13, PAL.M], [13, 13, PAL.M]];
     else if (mood === "happy") mouthPx = [[11, 12, PAL.m], [12, 13, PAL.m], [13, 13, PAL.m], [14, 12, PAL.m]];
     else if (mood === "sad") mouthPx = [[11, 13, PAL.m], [12, 12, PAL.m], [13, 12, PAL.m], [14, 13, PAL.m]];
     else if (mood === "surprised") mouthPx = [[12, 12, PAL.m], [13, 12, PAL.m], [12, 13, PAL.m], [13, 13, PAL.m]];
     else mouthPx = [[12, 13, PAL.m], [13, 13, PAL.m]];
     for (const [x, y, c] of mouthPx) U(x, y, c);
+
+    if (arm === "mirror") {
+      // espejito de mano dorado
+      const gold = col("#e0b445");
+      const goldD = col("#9a7420");
+      if (o.mirrorAt === "us") {
+        // te apunta a ti: tapa su cara y en el vidrio te ves tú
+        for (let y = 2; y <= 15; y++) for (let x = 6; x <= 19; x++) {
+          const d = ((x + 0.5 - 13) / 6.5) ** 2 + ((y + 0.5 - 8.5) / 6.8) ** 2;
+          if (d > 1) continue;
+          let c = d > 0.68 ? (x < 12 ? gold : goldD) : col("#c9dde4");
+          if (d <= 0.68) {
+            // tu silueta reflejada
+            const head = ((x + 0.5 - 13) / 2.2) ** 2 + ((y + 0.5 - 7) / 2.4) ** 2 <= 1;
+            const body = y >= 10 && Math.abs(x + 0.5 - 13) < 4.2 - (y - 10) * -0.3;
+            if (head || body) c = col("#6d7f88");
+            if (x === 9 && y === 5) c = col("#ffffff");
+          }
+          U(x, y, c);
+        }
+        for (let y = 16; y <= 18; y++) U(13, y, goldD);
+        U(12, 19, PAL.g), U(13, 19, PAL.g);
+      } else {
+        // se mira a sí mismo: el espejo de lado, se ve la tapa dorada de atrás
+        for (let y = 5; y <= 14; y++) for (let x = 18; x <= 24; x++) {
+          const d = ((x + 0.5 - 21) / 3.5) ** 2 + ((y + 0.5 - 9.5) / 4.8) ** 2;
+          if (d <= 1) U(x, y, d > 0.55 ? goldD : gold);
+        }
+        U(20, 7, col("#fff3c0"));
+        for (let y = 15; y <= 17; y++) U(19, y, goldD);
+        U(18, 17, PAL.G), U(17, 17, PAL.G), U(16, 17, PAL.G);
+      }
+    }
   } else if (arm === "ear") {
     // de espaldas, con la mano en el tubo y la cabeza ladeada
     for (const [x, y] of [[9, 15], [8, 14], [7, 13], [6, 12]]) U(x, y, PAL.g);
@@ -458,7 +511,8 @@ export function buildSprite(o = {}) {
       if ((x > 0 && g[i - 1]) || (x < W - 1 && g[i + 1]) || (y > 0 && g[i - W]) || (y < H - 1 && g[i + W])) out[i] = PAL.o;
     }
   }
-  return { g: out, w: W, h: H, ax: 13 + SX, ay: (sit ? 23 : 28) + SY, ankle: { x: 11 + SX, y: (sit ? 24 : 27) + SY } };
+  // tie: la argolla del collar, donde llega la cadena
+  return { g: out, w: W, h: H, ax: 13 + SX, ay: (sit ? 23 : 28) + SY, tie: { x: 12 + SX, y: 16 + SY + drop } };
 }
 
 // Boca abajo en el piso, dibujando con un crayón (de frente, la cabeza abajo y el cuerpo detrás).
@@ -477,7 +531,8 @@ function buildProne({ blink = false, t = 0 }) {
   }
   const kick = Math.sin(t * 3) > 0 ? 1 : 0;
   P(24, 2 + kick, PAL.g), P(25, 1 + kick, PAL.g), P(26, 3 - kick, PAL.G), P(27, 2 - kick, PAL.G); // pies al aire
-  P(24, 3 + kick, PAL.s);
+  // collar (asoma detrás de la cabeza)
+  P(16, 4, PAL.k), P(17, 4, PAL.k), P(18, 4, PAL.K), P(18, 5, PAL.k);
   // cabeza
   for (let py = 3; py <= 17; py++) for (let px = 2; px <= 22; px++) {
     const hx = (px + 0.5 - 12) / 8;
@@ -504,7 +559,7 @@ function buildProne({ blink = false, t = 0 }) {
     if (g[i]) continue;
     if ((x > 0 && g[i - 1]) || (x < W - 1 && g[i + 1]) || (y > 0 && g[i - W]) || (y < H - 1 && g[i + W])) out[i] = PAL.o;
   }
-  return { g: out, w: W, h: H, ax: 12, ay: 19, ankle: { x: 24, y: 4 } };
+  return { g: out, w: W, h: H, ax: 12, ay: 19, tie: { x: 17, y: 4 } };
 }
 
 function blit(b, s, sx, sy, mirror = false) {
@@ -581,8 +636,28 @@ const IDEAS = {
   familia: ["x...x..x", "x...x..x", "xxx.xxxxx", ".x...x.x.", "x.x.x.x.x"],
   casa: ["...x...", "..xxx..", ".xxxxx.", "xxxxxxx", ".x.x.x.", ".xxxxx."],
 };
-const IDEA_COLORS = { nube: "#e8ecf2", arbol: "#4f9a5c", pajaro: "#3b3b3b", sol: "#ffd84a", familia: "#d9483b", casa: "#c98a4a" };
-const IDEA_NAMES = Object.keys(IDEAS);
+// lo que imagina en el campo (con los lentes VR) y bajo el mar (con la cara en su platito de agua)
+Object.assign(IDEAS, {
+  flor: [".x.x.", "xxxxx", ".xxx.", "..x..", "..x.."],
+  pasto: ["x..x..x", "x.xx.xx", "xxxxxxx"],
+  campo: ["....xx..", "..xxxxx.", "xxxxxxxx", "x.x.x.x."],
+  pez: ["..xx..x", ".xxxxxx", "xxxxx.x", ".xxxx.."],
+  pulpo: [".xxx.", "xxxxx", "xxxxx", "x.x.x", ".x.x."],
+  tortuga: ["..xxx..", ".xxxxxx", "xxxxxxx", ".x...x."],
+  delfin: ["....x...", ".xxxxxx.", "xxxxxxxx", "....x..x"],
+  buzo: ["xxxxxx.", "x.xx.xx", "xxxxxx.", "...x..."],
+});
+const IDEA_COLORS = {
+  nube: "#e8ecf2", arbol: "#4f9a5c", pajaro: "#3b3b3b", sol: "#ffd84a", familia: "#d9483b", casa: "#c98a4a",
+  flor: "#ff6fa0", pasto: "#59b04a", campo: "#b4be3e",
+  pez: "#ffa01e", pulpo: "#e2553e", tortuga: "#3f9a5a", delfin: "#5e9bd6", buzo: "#f2c230",
+};
+const THOUGHTS = {
+  wall: ["nube", "arbol", "pajaro", "sol", "familia", "casa"],
+  nature: ["flor", "arbol", "pajaro", "sol", "pasto", "campo"],
+  sea: ["pez", "pulpo", "tortuga", "delfin", "buzo"],
+};
+const IDEA_NAMES = THOUGHTS.wall;
 
 // ---------- El sótano ----------
 
@@ -596,7 +671,62 @@ const SPOTS = {
   light: { x: 45, y: 58, z: 0, pose: "stand", view: "front" },
   corner: { x: 86, y: 14, z: 0, pose: "hug", view: "front" }, // junto al radiador
   center: { x: 56, y: 66, z: 0, pose: "stand", view: "front" },
+  bed: { x: 78, y: 30, z: 0, pose: "curl" }, // duerme acurrucado de lado, cerca del radiador tibio
+  drink: { x: 19, y: 31, z: 0, pose: "crouch", view: "front" }, // tomando agua de su plato
+  dive: { x: 18, y: 30, z: 0, pose: "dive" }, // boca abajo con la cara en el plato
+  mirror: { x: 62, y: 46, z: 0, pose: "stand", view: "front" },
+  mourn: { x: 50, y: 56, z: 0, pose: "kneel", view: "front" }, // se mueve a donde quedó la cucaracha
+  micro: { x: 15, y: 55, z: 0, pose: "stand", view: "back" }, // delante del microondas (adentro no se ve)
+  vr: { x: 74, y: 12, z: 0, pose: "sit", view: "front" }, // sentado contra el radiador
 };
+const BOWL = { x: 23, y: 37 }; // plato de perro con agua
+const PAPER = { y0: 14, y1: 42, z0: 20, z1: 40 }; // su dibujo grande pegado en la pared izquierda
+
+// El dibujo de la pared: tú y él comiendo helado bajo el sol, con una casita. Hecho a mano, con plumón.
+function makeWallArt(W, H) {
+  const g = Array.from({ length: H }, () => Array(W).fill(null));
+  const put = (c, r, color = "#1d1d1d") => {
+    c = Math.round(c);
+    r = Math.round(r);
+    if (c >= 0 && r >= 0 && c < W && r < H) g[r][c] = color;
+  };
+  const line = (c0, r0, c1, r1, color) => {
+    const n = Math.max(Math.abs(c1 - c0), Math.abs(r1 - r0), 1);
+    for (let i = 0; i <= n; i++) put(c0 + ((c1 - c0) * i) / n, r0 + ((r1 - r0) * i) / n, color);
+  };
+  const ring = (cx, cy, r, color) => {
+    for (let a = 0; a < 64; a++) put(cx + Math.cos((a / 64) * Math.PI * 2) * r, cy + Math.sin((a / 64) * Math.PI * 2) * r, color);
+  };
+  // sol en la esquina, con rayitos
+  for (let a = 0; a <= 16; a++) put(Math.cos((a / 16) * Math.PI / 2) * 4.5, Math.sin((a / 16) * Math.PI / 2) * 4.5);
+  for (const a of [0.25, 0.78, 1.3]) line(Math.cos(a) * 6, Math.sin(a) * 6, Math.cos(a) * 8, Math.sin(a) * 8);
+  // tú: pelo parado, lentes, sonrisa y un helado en la mano
+  ring(10, 8, 2.6);
+  for (const c of [8, 10, 12]) line(c, 5.5, c + 0.5, 3.5);
+  put(9, 8), put(11, 8), put(10, 8, "#5a5a5a");
+  put(9, 10), put(10, 10.4), put(11, 10);
+  line(10, 11, 10, 15);
+  line(10, 15, 8, 18), line(10, 15, 13, 18);
+  line(10, 12, 7, 11);
+  put(6, 12, "#b07a3a"), put(6, 11, "#b07a3a"), put(6, 10, "#f39ab0"), put(7, 10, "#f39ab0");
+  // él: orejas en punta, sonriendo, también con helado
+  ring(19, 12, 2.2);
+  line(17, 11, 15, 9), line(21, 11, 23, 9);
+  put(18, 12), put(20, 12), put(19, 13.4);
+  line(19, 14.5, 19, 16), line(19, 16, 18, 18), line(19, 16, 20.5, 18);
+  line(19, 15, 21.5, 14);
+  put(22, 14, "#b07a3a"), put(22, 13, "#f39ab0"), put(23, 13, "#f39ab0");
+  // casita
+  line(23, 9, 25, 7), line(25, 7, 27, 9);
+  line(23, 9, 23, 12), line(27, 9, 27, 12), line(23, 12, 27, 12);
+  put(25, 10);
+  // el piso: una lomita
+  line(0, 18, 7, 18), line(7, 18, 16, 18.4), line(16, 18.4, 27, 16);
+  return g;
+}
+// mesita con el microondas, contra la pared izquierda
+const TABLE = { x0: 0, x1: 11, y0: 46, y1: 64, h: 13 };
+const MICRO = { x0: 0, x1: 10, y0: 47, y1: 63, z0: 13, z1: 23 };
 const HUB = { x: 50, y: 48 };
 const BULB = { x: 44, y: 55, z: 50 }; // un poco a la izquierda y más abajo, fuera de la línea de la esquina
 const CHAIN_ANCHOR = { x: 70, y: 5, z: 4 };
@@ -605,6 +735,7 @@ const CHAIN_LEN = 98; // más allá de esto la cadena se tensa y no lo deja avan
 const GRAVITY = 330;
 const CHAIN_LINKS = 30; // la cadena se simula como 30 eslabones con peso
 const HANG = 28; // de la coronilla a los pies, colgando de tu dedo
+const NECK = 13; // altura del collar sobre sus pies
 const FALLS = {
   guata: { label: "cayó de guata", lines: ["mmf… de guatita…", "¡ay, mi guata!"] },
   espalda: { label: "cayó de espalda", lines: ["uy… veo estrellitas…", "ay… mi espaldita…"] },
@@ -612,27 +743,33 @@ const FALLS = {
 };
 
 const ACTIVITIES = {
-  wall: { spot: "bucket", label: "mirando por su ventana", thoughts: true },
+  wall: { spot: "bucket", label: "mirando por su ventana", thoughts: "wall" },
   roach: { spot: "roach", label: "con su cucaracha", arm: "pet" },
   draw: { spot: "drawing", label: "dibujando" },
   pipes: { spot: "pipe", label: "escuchando los tubos", arm: "ear" },
   treasures: { spot: "treasure", label: "ordenando sus cosas", arm: "pet" },
   dust: { spot: "light", label: "mirando el polvo flotar", arm: "reach" },
   corner: { spot: "corner", label: "en el rincón" },
-  sleep: { spot: "corner", label: "durmiendo", sleep: true },
+  sleep: { spot: "bed", label: "durmiendo", sleep: true },
+  drink: { spot: "drink", label: "tomando agüita", lap: true },
+  dive: { spot: "dive", label: "buceando en su platito", thoughts: "sea" },
+  mirror: { spot: "mirror", label: "con su espejito", arm: "mirror" },
+  mourn: { spot: "mourn", label: "llorando por su cucaracha", mood: "cry" },
+  micro: { spot: "micro", label: "adentro del microondas", hidden: true, keep: true },
+  vr: { spot: "vr", label: "con lentes de realidad virtual", arm: "strapped", mood: "vr", thoughts: "nature", keep: true },
 };
 
 // Qué hace según la hora y cómo va todo. Sin energía (o tras mucho rato solo), al rincón.
 function routine(hour, offDuty, lonely) {
   if (hour >= 23 || hour < 7) return [["sleep", 1]];
   if (offDuty) return [["corner", 1]];
-  const list = [["wall", 3], ["roach", 2], ["draw", 2], ["pipes", 1], ["treasures", 1], ["dust", 1], ["corner", 1]];
+  const list = [["wall", 3], ["roach", 2], ["draw", 2], ["pipes", 1], ["treasures", 1], ["dust", 1], ["corner", 1], ["drink", 1.5], ["dive", 1], ["mirror", 1.5]];
   if (lonely) list.push(["corner", 5]);
   return list;
 }
 
 export class Scene {
-  constructor(canvas) {
+  constructor(canvas, opts = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
     this.low = document.createElement("canvas");
@@ -642,8 +779,18 @@ export class Scene {
     this.buf = new Buf(LW, LH);
     this.t = 0;
     this.lastInteraction = 0;
-    this.offDuty = false;
+    this.offDuty = Boolean(opts.offDuty); // sin energía desde el inicio: luz apagada y en su rincón
     this.chatOpen = true;
+    this.nudge = { x: 0, y: 0, vx: 0, vy: 0 }; // empujoncito visual (golpes y caricias)
+    this.push = null; // empujón de verdad por el piso (golpes)
+    this.lamp = { ang: 0, av: 0 }; // la bombilla se mece si la tocas
+    this.lampOnUntil = 0; // sin energía, tocarla la prende un minuto
+    this.bee = { x: 30, y: 60, z: 40, tx: 50, ty: 40, tz: 35, mode: "wander", nextTarget: 0, nextSting: 90 + Math.random() * 120, until: 0 };
+    this.lastSting = -1e9;
+    this.lastSquash = -1e9;
+    this.lastNewRoach = -1e9;
+    this.pendingMourn = 0;
+    this.sleepVariant = null;
     // La bombilla parpadea de vez en cuando (cada medio minuto a un par de minutos).
     this.nextFlicker = 20 + Math.random() * 40;
     this.flicker = null;
@@ -695,7 +842,7 @@ export class Scene {
     this.particles = [];
     this.speech = { full: "", shown: 0, active: false, done: true, hideAt: 0 };
     this.head = { x: 0, y: 0, foot: 0 };
-    this.ankle = null;
+    this.tie = null;
     this.idea = IDEA_NAMES[0];
     this.nextIdea = 0;
     this.nextDust = 0;
@@ -703,6 +850,7 @@ export class Scene {
     this.roach = { x: 62, y: 70, tx: 62, ty: 70, wait: 2, frame: 0, dir: 1 };
 
     this.buildStatic();
+    this.wallArt = makeWallArt(28, 20);
     this.initChain();
     this.resize();
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
@@ -779,6 +927,11 @@ export class Scene {
     const recent = (when) => this.t - when < 120;
     const last = Math.max(this.lastPet, this.lastHit, this.lastToss);
     if (!recent(last)) return s;
+    if (this.t - this.lastSquash < 300) s += "; hace poco aplastaron a tu cucaracha mascota y estás muy triste";
+    else if (this.t - this.lastNewRoach < 300) s += "; acaba de llegar una cucaracha nueva desde debajo del radiador y es tu nueva amiga";
+    if (this.t - this.lastSting < 120) s += "; hace poquito te picó la abejita que vuela por el sótano";
+    if (this.activity === "micro") s += "; te metieron en una caja con ventanita (un microondas apagado); crees que es un ascensor";
+    if (this.activity === "vr") s += "; estás amarrado al radiador con unos lentes que te muestran flores, árboles, pajaritos, sol y pasto";
     if (last === this.lastToss) s += `; hace un momento te tomaron y te lanzaron por el aire${this.lastFall ? ` y ${FALLS[this.lastFall].label.replace("cayó", "caíste")}` : ""}, quedaste mareado`;
     else if (last === this.lastPet) s += "; hace un momento te hicieron cariño y te gustó mucho";
     else if (recent(this.lastHit)) s += "; hace un momento te dieron un golpecito y te dolió un poco (no guardas rencor)";
@@ -787,7 +940,8 @@ export class Scene {
 
   pickActivity() {
     const lonely = this.t - this.lastInteraction > 15 * 60;
-    const options = routine(this.hour(), this.offDuty, lonely);
+    // sin su cucaracha (si la aplastaron) no puede jugar con ella
+    const options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || !this.roach?.dead);
     const pool = options.length > 1 ? options.filter(([a]) => a !== this.activity) : options;
     let r = Math.random() * pool.reduce((sum, [, w]) => sum + w, 0);
     for (const [name, w] of pool) if ((r -= w) <= 0) return name;
@@ -795,7 +949,11 @@ export class Scene {
   }
 
   activityDuration(name) {
-    return (this.t || 0) + (ACTIVITIES[name].sleep || name === "corner" ? 90 : 25 + Math.random() * 45);
+    const t = this.t || 0;
+    if (name === "micro") return Infinity; // hasta que toques el microondas
+    if (name === "vr") return t + 150;
+    if (name === "mourn") return t + 50;
+    return t + (ACTIVITIES[name].sleep || name === "corner" ? 90 : 25 + Math.random() * 45);
   }
 
   // Modo código: se tira al piso a "trabajar" con sus crayones mientras Claude Code trabaja.
@@ -865,6 +1023,8 @@ export class Scene {
   // ---------- Movimiento ----------
 
   attend() {
+    // adentro del microondas o amarrado con los lentes, te habla desde ahí
+    if (this.mode === "life" && ACTIVITIES[this.activity]?.keep) return;
     if (this.mode === "life" && ACTIVITIES[this.activity]?.sleep) {
       this.emote = { name: "bang", color: col("#ffd36b"), start: this.t, until: this.t + 1.2 };
     }
@@ -939,6 +1099,8 @@ export class Scene {
     if (this.mode === "life" && !this.toss && ch.arrived && t > this.activityUntil) {
       this.activity = this.pickActivity();
       this.activityUntil = this.activityDuration(this.activity);
+      // cada noche duerme acurrucado de un lado distinto: de frente o de espaldas, cabeza a la pared o hacia adentro
+      this.sleepVariant = this.activity === "sleep" ? { view: Math.random() < 0.5 ? "front" : "back", side: Math.random() < 0.5 ? 1 : -1 } : null;
       this.goTo(ACTIVITIES[this.activity].spot);
     }
     const speaking = this.speech.shown < this.speech.full.length;
@@ -974,18 +1136,25 @@ export class Scene {
 
     // Lo que pasa en cada actividad
     const doing = this.mode === "life" && !this.toss && ch.arrived && (!ch.seat || ch.sitT > 0.9) ? this.activity : null;
-    if (doing === "wall" && t > this.nextIdea) {
-      this.idea = IDEA_NAMES[Math.floor(Math.random() * IDEA_NAMES.length)];
+    const dream = doing && ACTIVITIES[doing].thoughts;
+    if (dream && (t > this.nextIdea || !THOUGHTS[dream].includes(this.idea))) {
+      const set = THOUGHTS[dream];
+      this.idea = set[Math.floor(Math.random() * set.length)];
       this.nextIdea = t + 4 + Math.random() * 3;
     }
-    if (doing === "sleep" && Math.random() < dt * 0.6) this.spawn("z", this.head.x - 6, this.head.y);
+    // burbujitas subiendo del plato mientras bucea
+    if (doing === "dive" && Math.random() < dt * 2.5) {
+      const [bx, by] = proj(BOWL.x, BOWL.y, 2);
+      this.spawn("bubble", bx + (Math.random() - 0.5) * 6, by);
+    }
+    if (doing === "sleep" && Math.random() < dt * 0.6) this.spawn("z", (this.zAt || this.head).x - 2, (this.zAt || this.head).y);
     if (doing === "pipes" && Math.random() < dt * 1.2) {
       const [px, py] = proj(1.5, 76, 30 + Math.random() * 20);
       this.spawn("sound", px + 2, py);
     }
     if ((doing === "draw" || this.mode === "work") && ch.arrived && Math.random() < dt * 0.8) this.spawn("spark", this.head.x + 11, this.head.y + 16); // en la punta del crayón
     // Polvo flotando en la luz de la bombilla (no si está apagada)
-    if (!this.offDuty && t > this.nextDust) {
+    if (this.lightLevel() > 0 && t > this.nextDust) {
       const a = Math.random() * Math.PI * 2;
       const r = Math.random() * 14;
       const [dx, dy] = proj(BULB.x + Math.cos(a) * r, BULB.y + Math.sin(a) * r, 8 + Math.random() * 40);
@@ -994,6 +1163,47 @@ export class Scene {
     }
 
     this.updateRoach(dt, doing);
+    this.updateBee(dt, doing);
+    // la bombilla colgando: péndulo que se va frenando
+    this.lamp.av += (-16 * Math.sin(this.lamp.ang) - 0.9 * this.lamp.av) * dt;
+    this.lamp.ang += this.lamp.av * dt;
+    // empujoncito visual (resorte que vuelve a su lugar)
+    const nd = this.nudge;
+    nd.vx += (-70 * nd.x - 9 * nd.vx) * dt;
+    nd.vy += (-70 * nd.y - 9 * nd.vy) * dt;
+    nd.x = clamp(nd.x + nd.vx * dt, -4, 4);
+    nd.y = clamp(nd.y + nd.vy * dt, -3, 3);
+    // empujón por el piso tras un golpe: se desliza y después vuelve caminando a lo suyo
+    if (this.push && !this.toss) {
+      const pu = this.push;
+      ch.x = clamp(ch.x + pu.vx * dt, 5, 91);
+      ch.y = clamp(ch.y + pu.vy * dt, 5, 91);
+      const k = Math.exp(-7 * dt);
+      pu.vx *= k;
+      pu.vy *= k;
+      if (Math.hypot(pu.vx, pu.vy) < 1.5) {
+        this.push = null;
+        const back = this.mode === "work" ? "drawing" : this.mode === "attend" ? "center" : ACTIVITIES[this.activity].spot;
+        const sp = SPOTS[back];
+        if (ch.arrived && Math.hypot(ch.x - sp.x, ch.y - sp.y) > 1.5) (ch.spot = null), this.goTo(back);
+      }
+    }
+    // llorar a su cucaracha (cuando esté libre para ir a verla)
+    if (this.pendingMourn && t > this.pendingMourn && !this.toss && this.mode !== "work" && !ACTIVITIES[this.activity]?.keep) {
+      this.pendingMourn = 0;
+      const r = this.roach;
+      if (r.dead) {
+        SPOTS.mourn.x = clamp(r.x - 5, 6, 90);
+        SPOTS.mourn.y = clamp(r.y - 5, 6, 90);
+        this.mode = "life";
+        this.thinking = false;
+        this.activity = "mourn";
+        this.activityUntil = Infinity; // al llegar, se queda un rato
+        ch.spot = null;
+        this.goTo("mourn");
+        this.quip(["¡no! ¡mi cucaracha!", "no… no…", "¿por qué…?"], true);
+      }
+    }
     this.updateFlicker(doing);
     // la cadena: dos pasos de física por cuadro para que no tiemble
     this.stepChain(dt / 2);
@@ -1001,6 +1211,7 @@ export class Scene {
 
     for (const p of this.particles) {
       p.life += dt;
+      if (p.grav) p.vy += p.grav * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
     }
@@ -1014,18 +1225,23 @@ export class Scene {
     if (this.flicker || t < this.nextFlicker) return;
     const [gmin, gmax] = this.flickerGap();
     this.nextFlicker = t + gmin + Math.random() * (gmax - gmin);
-    if (this.offDuty) return;
+    if (this.offDuty && t >= this.lampOnUntil) return;
+    this.startFlicker(doing);
+  }
+
+  startFlicker(doing, short = false) {
+    const t = this.t;
     const f = clamp((this.usage - 0.5) / 0.5, 0, 1); // cerca del límite: rachas más largas y más apagones
     const steps = [];
     let at = t;
-    const n = 3 + Math.floor(Math.random() * (5 + f * 5));
+    const n = short ? 2 + Math.floor(Math.random() * 3) : 3 + Math.floor(Math.random() * (5 + f * 5));
     for (let i = 0; i < n; i++) {
       const off = Math.random() < 0.5;
       steps.push({ from: at, to: at + 0.04 + Math.random() * 0.09, level: off ? 0 : 0.25 + Math.random() * 0.4 });
       at = steps[steps.length - 1].to + 0.04 + Math.random() * (i === 0 ? 0.25 : 0.12);
     }
     // a veces se apaga un poquito más largo antes de volver
-    if (Math.random() < 0.35 + f * 0.4) steps.push({ from: at, to: at + 0.3 + Math.random() * 0.3, level: 0 }), (at += 0.7);
+    if (!short && Math.random() < 0.35 + f * 0.4) steps.push({ from: at, to: at + 0.3 + Math.random() * 0.3, level: 0 }), (at += 0.7);
     this.flicker = { steps, end: at };
     // si está despierto, mira la bombilla con curiosidad
     if (doing !== "sleep" && !this.toss && Math.random() < 0.6 - f * 0.4) this.emote = { name: "q", color: col("#ffd36b"), start: t + 0.3, until: t + 1.8 };
@@ -1033,16 +1249,98 @@ export class Scene {
 
   // Qué tan prendida está la bombilla ahora (1 = normal, 0 = apagada).
   lightLevel() {
-    if (this.offDuty) return 0;
+    if (this.offDuty && this.t >= this.lampOnUntil) return 0;
     const f = this.flicker;
     if (!f) return 1;
     const step = f.steps.find((s) => this.t >= s.from && this.t < s.to);
     return step ? step.level : 1;
   }
 
+  // Una abejita que vuela por el sótano. De vez en cuando le pica.
+  updateBee(dt, doing) {
+    const t = this.t;
+    const be = this.bee;
+    const ch = this.ch;
+    const hidden = ACTIVITIES[this.activity]?.hidden && ch.spot === this.activity;
+    const canSting = !this.toss && !hidden && doing !== "sleep" && this.head.x > -100;
+    if (be.mode === "wander" && t > be.nextSting && canSting) be.mode = "attack";
+    if (be.mode === "attack" && !canSting) (be.mode = "wander"), (be.nextSting = t + 30);
+    if (be.mode === "attack") {
+      // vuela a su cabeza
+      [be.tx, be.ty, be.tz] = [ch.x, ch.y, (ch.z || 0) + 22];
+      if (Math.hypot(be.x - be.tx, be.y - be.ty, be.z - be.tz) < 3) {
+        be.mode = "flee";
+        be.until = t + 3;
+        be.nextSting = t + 120 + Math.random() * 180;
+        this.lastSting = t;
+        this.flinchUntil = t + 0.45;
+        this.hurtUntil = t + 4;
+        if (this.moodUntil !== Infinity) (this.mood = "sad"), (this.moodUntil = t + 4);
+        for (let i = 0; i < 4; i++) this.spawn("star", this.head.x + 3, this.head.y + 4);
+        this.quip(["¡ay! ¡me picó la abejita!", "¡auch! bzz…", "¡ay, ay! ¿por qué, abejita?"], true);
+        [be.tx, be.ty, be.tz] = [clamp(ch.x + (Math.random() - 0.5) * 60, 8, 88), clamp(ch.y + (Math.random() - 0.5) * 60, 8, 88), 50];
+      }
+    } else if (t > be.nextTarget || (be.mode === "flee" && t > be.until)) {
+      be.mode = "wander";
+      be.nextTarget = t + 2 + Math.random() * 3;
+      [be.tx, be.ty, be.tz] = [8 + Math.random() * 80, 8 + Math.random() * 80, 14 + Math.random() * 40];
+    }
+    const dx = be.tx - be.x;
+    const dy = be.ty - be.y;
+    const dz = be.tz - be.z;
+    const d = Math.hypot(dx, dy, dz) || 1;
+    const sp = (be.mode === "attack" ? 34 : 16) * dt;
+    const wig = Math.sin(t * 9) * 0.6;
+    be.x += (dx / d) * Math.min(sp, d) + wig * 0.3;
+    be.y += (dy / d) * Math.min(sp, d) - wig * 0.3;
+    be.z += (dz / d) * Math.min(sp, d) + Math.sin(t * 13) * 0.4;
+  }
+
+  drawBee(b) {
+    const be = this.bee;
+    const [x, y] = proj(be.x, be.y, be.z);
+    const [sx, sy] = proj(be.x, be.y, 0);
+    b.dim(sx, sy, 0.25);
+    const X = Math.round(x);
+    const Y = Math.round(y);
+    b.set(X - 1, Y, col("#ffcc2a")), b.set(X, Y, col("#1a1a1a")), b.set(X + 1, Y, col("#ffcc2a"));
+    const flap = Math.floor(this.t * 30) % 2;
+    b.set(X - flap, Y - 1, col("#ffffff")), b.set(X + 1 - flap, Y - 1, col("#dfefff"));
+  }
+
   // La cucaracha camina despacio por el piso; si él juega con ella, se queda cerca.
+  roachAt(cx, cy) {
+    const r = this.roach;
+    if (r.dead) return false;
+    const [x, y] = this.toLow(cx, cy);
+    const [rx, ry] = proj(r.x, r.y, 0);
+    return Math.hypot(x - rx, y - (ry - 1)) < 5;
+  }
+
+  squashRoach() {
+    const t = this.t;
+    const r = this.roach;
+    r.dead = t;
+    r.respawnAt = t + 150 + Math.random() * 90; // unos minutos después llega otra
+    navigator.vibrate?.(25);
+    this.lastSquash = t;
+    this.pendingMourn = t + 0.8; // la ve y va a llorarla
+    this.lastInteraction = t;
+  }
+
   updateRoach(dt, doing) {
     const r = this.roach;
+    if (r.dead) {
+      if (this.t < r.respawnAt) return;
+      // sale una cucaracha nueva de debajo del radiador y se queda en su lugar
+      Object.assign(r, { dead: null, x: 74, y: 3, tx: 68, ty: 22, wait: 0, frame: 0, dir: -1 });
+      this.lastNewRoach = this.t;
+      if (this.mode === "life" && !ACTIVITIES[this.activity]?.sleep && !ACTIVITIES[this.activity]?.hidden) {
+        this.emote = { name: "heart", color: col("#ff6b8a"), start: this.t, until: this.t + 2 };
+        this.quip(["¡una cucaracha nueva!", "hola, amiguita…"]);
+      }
+      return;
+    }
     r.frame += dt * 10;
     if (r.wait > 0) {
       r.wait -= dt;
@@ -1076,6 +1374,9 @@ export class Scene {
     if (type === "dust") Object.assign(p, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, max: 3.5 });
     if (type === "z") Object.assign(p, { vx: -3 - Math.random() * 3, vy: -8, max: 2 });
     if (type === "sound") Object.assign(p, { vx: 6, vy: -2, max: 1.2 });
+    if (type === "spark2") Object.assign(p, { vx: (Math.random() - 0.5) * 50, vy: -20 - Math.random() * 25, max: 0.7, grav: 120 });
+    if (type === "bubble") Object.assign(p, { vx: 0, vy: -10, max: 1.4 });
+    if (type === "tear") Object.assign(p, { vx: (Math.random() - 0.5) * 6, vy: 14, max: 0.6 });
     if (type === "puff") Object.assign(p, { vx: (Math.random() - 0.5) * 30, vy: -4 - Math.random() * 6, max: 0.4 });
     if (type === "star") {
       const a = Math.random() * Math.PI * 2;
@@ -1093,6 +1394,7 @@ export class Scene {
   }
 
   hitTest(cx, cy, pad = 0) {
+    if (ACTIVITIES[this.activity]?.hidden && this.ch.spot === this.activity && this.mode === "life") return false;
     const [x, y] = this.toLow(cx, cy);
     const h = this.head;
     return Math.abs(x - h.x) < 14 + pad && y > h.y - 4 - pad && y < h.foot + 3 + pad;
@@ -1102,7 +1404,13 @@ export class Scene {
     canvas.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       const multi = this.touches.size > 0;
-      const p = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, on: this.hitTest(e.clientX, e.clientY), multi, grabbed: false };
+      const cx = e.clientX;
+      const cy = e.clientY;
+      const lamp = this.lampAt(cx, cy);
+      const micro = !lamp && this.activity === "micro" && this.ch.spot === "micro" && this.microAt(...this.toLow(cx, cy));
+      const on = !lamp && !micro && this.hitTest(cx, cy);
+      const roach = !lamp && !micro && !on && this.roachAt(cx, cy);
+      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on, lamp, micro, roach, multi, grabbed: false };
       this.touches.set(e.pointerId, p);
       if (multi) {
         // dos dedos = zoom: si lo tenías tomado, lo suelta
@@ -1112,8 +1420,10 @@ export class Scene {
           if (q.grabbed) (q.grabbed = false), this.release(true);
           if (q.chain) (q.chain = false), this.releaseChain();
         }
+      } else if (p.lamp || p.micro || p.roach) {
+        // se resuelve al levantar el dedo
       } else if (!p.on && this.canGrabChain()) {
-        // tocar la cadena: la tomas con el dedo y él queda colgando del tobillo
+        // tocar la cadena: la tomas con el dedo y él queda colgando de la cadena
         const i = this.chainAt(e.clientX, e.clientY);
         if (i >= 0) (p.chain = true), this.grabChain(i, e.clientX, e.clientY);
       } else if (p.on) {
@@ -1134,7 +1444,9 @@ export class Scene {
       if (p.grabbed) return this.drag(e.clientX, e.clientY);
       if (p.chain) return this.dragChain(e.clientX, e.clientY);
       if (!p.moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 6) (p.moved = true), clearTimeout(p.timer);
-      if (p.moved && p.on && this.hitTest(e.clientX, e.clientY, 4)) this.pet(d);
+      if (p.moved && p.on && this.hitTest(e.clientX, e.clientY, 4)) this.pet(d, e.clientX - (p.px ?? e.clientX), e.clientY - (p.py ?? e.clientY));
+      p.px = e.clientX;
+      p.py = e.clientY;
     });
     const lift = (e) => {
       const p = this.touches.get(e.pointerId);
@@ -1143,7 +1455,12 @@ export class Scene {
       clearTimeout(p.timer);
       if (p.grabbed) return this.release(e.type !== "pointerup");
       if (p.chain) return this.releaseChain();
-      if (e.type === "pointerup" && p.on && !p.moved && !p.multi && performance.now() - p.t0 < 350) this.hit(e.clientX, e.clientY);
+      const quick = e.type === "pointerup" && !p.moved && !p.multi && performance.now() - p.t0 < 350;
+      if (quick && p.lamp) return this.touchLamp(e.clientX, e.clientY);
+      if (quick && p.micro) return this.exitMicro();
+      if (quick && p.roach) return this.squashRoach();
+      if (quick && p.on && this.activity === "vr" && this.ch.spot === "vr" && this.mode === "life") return this.freeVR();
+      if (quick && p.on) this.hit(e.clientX, e.clientY);
     };
     canvas.addEventListener("pointerup", lift);
     canvas.addEventListener("pointercancel", lift);
@@ -1176,7 +1493,7 @@ export class Scene {
     const ch = this.ch;
     const q = this.chain[i];
     const seg = (CHAIN_LEN + 4) / CHAIN_LINKS;
-    const P = this.ankleWorld();
+    const P = this.tieWorld();
     Object.assign(ch, { seat: null, sitT: 0, path: [], arrived: true, moving: false, view: "front", mirror: false });
     this.toss = {
       phase: "chain",
@@ -1184,7 +1501,7 @@ export class Scene {
       gi: i, // hasta dónde has recogido: todo lo de entremedio queda en tu mano
       S: q.x + q.y,
       lenA: i * seg, // cadena entre el radiador y donde la tomaste
-      lenB0: (CHAIN_LINKS - i) * seg, // cadena entre donde la tomaste y su tobillo
+      lenB0: (CHAIN_LINKS - i) * seg, // cadena entre donde la tomaste y su collar
       lenB: (CHAIN_LINKS - i) * seg,
       grip: { x: q.x, y: q.y, z: q.z },
       p: { x: P.x, y: P.y, z: P.z },
@@ -1217,7 +1534,7 @@ export class Scene {
     let y = clamp((S - u) / 2, 1, 95);
     z = Math.min(z, 70);
     // Si alejas la mano del radiador más de lo que mide ese pedazo, la cadena se desliza
-    // entre tus dedos (tomas un eslabón más cerca de su tobillo) y tu mano la sigue llevando.
+    // entre tus dedos (tomas un eslabón más cerca de su collar) y tu mano la sigue llevando.
     // Solo cuando ya no queda cadena hacia él, no puedes alejarla más.
     const A = CHAIN_ANCHOR;
     const seg = (CHAIN_LEN + 4) / CHAIN_LINKS;
@@ -1245,14 +1562,14 @@ export class Scene {
     const ch = this.ch;
     const P = ts.p;
     // cae con la velocidad que traía del balanceo
-    ch.x = P.x + 1.5;
-    ch.y = P.y - 1;
-    ch.z = Math.max(0, P.z - 26);
-    this.toss = { phase: "air", vx: ts.v.x, vy: ts.v.y, vz: ts.v.z, ang: this.dispAng || Math.PI, spin: (Math.random() - 0.5) * 4, maxImpact: 0, squash: 0, said: true };
+    ch.x = P.x;
+    ch.y = P.y;
+    ch.z = Math.max(0, P.z - NECK);
+    this.toss = { phase: "air", vx: ts.v.x, vy: ts.v.y, vz: ts.v.z, ang: this.dispAng || 0, spin: (Math.random() - 0.5) * 4, maxImpact: 0, squash: 0, said: true };
     this.lastToss = this.t;
   }
 
-  // Colgando del tobillo: un péndulo con la cadena desde tu dedo.
+  // Colgando de la cadena (agarrado de ella con las dos manos): un péndulo desde tu dedo.
   updateChainHang(dt) {
     const ts = this.toss;
     const ch = this.ch;
@@ -1261,7 +1578,7 @@ export class Scene {
     const v = ts.v;
     // al levantar la mano vas recogiendo cadena: él queda colgando más o menos a esta distancia
     const seg = (CHAIN_LEN + 4) / CHAIN_LINKS;
-    const want = Math.min(ts.lenB0, Math.max(12, G.z - 30));
+    const want = Math.min(ts.lenB0, Math.max(8, G.z - NECK - 4));
     const links = Math.max(3, Math.round(want / seg));
     ts.gi = CHAIN_LINKS - links;
     ts.lenB = links * seg;
@@ -1287,20 +1604,20 @@ export class Scene {
       const out = v.x * nx + v.y * ny + v.z * nz;
       if (out > 0) (v.x -= nx * out), (v.y -= ny * out), (v.z -= nz * out);
     }
-    // piso y paredes: si toca el piso se arrastra con roce
-    if (P.z < 0.5) {
-      P.z = 0.5;
+    // piso y paredes: si toca el piso con los pies, lo arrastras
+    if (P.z < NECK) {
+      P.z = NECK;
       if (v.z < 0) v.z = 0;
       v.x *= 0.85;
       v.y *= 0.85;
     }
     for (const k of ["x", "y"]) if (P[k] < 4 || P[k] > 92) (P[k] = clamp(P[k], 4, 92)), (v[k] *= -0.3);
-    ch.x = P.x + 1.5;
-    ch.y = P.y - 1;
-    ch.z = P.z;
-    if (!ts.said && P.z > 20) {
+    ch.x = P.x;
+    ch.y = P.y;
+    ch.z = P.z - NECK;
+    if (!ts.said && P.z > NECK + 6) {
       ts.said = true;
-      this.quip(["¡eh! ¡mi pie!", "¡estoy al revés!", "¡wooo!"], true);
+      this.quip(["¡eh! ¡me agarro fuerte!", "¡wooo!", "¡no me sueltes!"], true);
     }
   }
 
@@ -1347,11 +1664,74 @@ export class Scene {
     this.lastInteraction = this.t;
   }
 
+  // Rectángulo de un objeto en la pantalla (para saber si lo sueltas encima).
+  boxScreen(x0, x1, y0, y1, z0, z1) {
+    const pts = [];
+    for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) pts.push(proj(x, y, z));
+    return [Math.min(...pts.map((q) => q[0])), Math.max(...pts.map((q) => q[0])), Math.min(...pts.map((q) => q[1])), Math.max(...pts.map((q) => q[1]))];
+  }
+
+  microAt(lx, ly) {
+    const [x0, x1, y0, y1] = this.boxScreen(MICRO.x0, MICRO.x1, MICRO.y0, MICRO.y1, MICRO.z0, MICRO.z1);
+    return lx > x0 - 2 && lx < x1 + 2 && ly > y0 - 2 && ly < y1 + 2;
+  }
+
+  radiatorAt(lx, ly) {
+    const [x0, x1, y0, y1] = this.boxScreen(64, 85, 0, 5, 0, 23);
+    return lx > x0 && lx < x1 && ly > y0 && ly < y1;
+  }
+
+  // Lo dejas dentro del microondas (apagado): él cree que es un ascensor.
+  enterMicro() {
+    const ch = this.ch;
+    this.toss = null;
+    this.mode = "life";
+    this.activity = "micro";
+    this.activityUntil = Infinity;
+    Object.assign(ch, { x: SPOTS.micro.x, y: SPOTS.micro.y, z: 0, spot: "micro", path: [], arrived: true, seat: null, moving: false });
+    this.quip(["¿este es el ascensor?", "¿ya subimos?", "está oscurito aquí…"], true);
+    this.lastInteraction = this.t;
+  }
+
+  // Tocas el microondas: se abre la puerta y sale.
+  exitMicro() {
+    const ch = this.ch;
+    this.activity = this.pickActivity();
+    this.activityUntil = this.activityDuration(this.activity);
+    Object.assign(ch, { x: SPOTS.micro.x + 3, y: SPOTS.micro.y, spot: null, arrived: true, view: "front" });
+    this.puff();
+    this.goTo(ACTIVITIES[this.activity].spot);
+    this.quip(["¡ya llegué! …¿arriba es igual que abajo?", "¡hola de nuevo!", "el ascensor no se movió…"], true);
+    this.lastInteraction = this.t;
+  }
+
+  // Lo dejas en el radiador: lo amarras con correas y le pones lentes de realidad virtual.
+  bindVR() {
+    const ch = this.ch;
+    this.toss = null;
+    this.mode = "life";
+    this.activity = "vr";
+    this.activityUntil = this.activityDuration("vr");
+    Object.assign(ch, { x: SPOTS.vr.x, y: SPOTS.vr.y, z: 0, spot: "vr", path: [], arrived: true, seat: SPOTS.vr, sitT: 1, moving: false, view: "front", mirror: false });
+    this.quip(["¡oh! ¡flores!", "¡pajaritos!… ¡y el sol!", "¡cuánto pasto!"], true);
+    this.lastInteraction = this.t;
+  }
+
+  freeVR() {
+    this.activityUntil = 0; // vuelve a su rutina
+    this.puff();
+    this.quip(["¡qué bonito era!", "¿se acabó el campo?"], true);
+    this.lastInteraction = this.t;
+  }
+
   // Al soltarlo, sale volando con la velocidad del dedo (si el dedo estaba quieto, solo cae).
   release(drop = false) {
     const ts = this.toss;
     if (!ts || ts.phase !== "held") return;
     const ch = this.ch;
+    // soltarlo encima del microondas o del radiador
+    if (!drop && this.microAt(ts.fx, ts.fy)) return this.enterMicro();
+    if (!drop && this.radiatorAt(ts.fx, ts.fy)) return this.bindVR();
     const now = performance.now();
     let vsx = 0;
     let vsy = 0;
@@ -1513,21 +1893,21 @@ export class Scene {
     }
   }
 
-  // La cadena lo sujeta del tobillo: no puede alejarse del radiador más que su largo.
+  // La cadena lo sujeta del collar: no puede alejarse del radiador más que su largo.
   keepOnChain(ts) {
     const ch = this.ch;
-    // se mide desde el radiador hasta su tobillo: el tope es justo cuando la cadena queda recta
+    // se mide desde el radiador hasta su collar: el tope es justo cuando la cadena queda recta
     const A = CHAIN_ANCHOR;
     const max = (CHAIN_LEN + 4) * 0.99;
-    const dx = ch.x - 1.5 - A.x;
-    const dy = ch.y + 1 - A.y;
-    const dz = ch.z + 1 - A.z;
+    const dx = ch.x - A.x;
+    const dy = ch.y - A.y;
+    const dz = ch.z + NECK - A.z;
     const d = Math.hypot(dx, dy, dz);
     if (d <= max) return false;
     const k = max / d;
-    ch.x = A.x + 1.5 + dx * k;
-    ch.y = A.y - 1 + dy * k;
-    ch.z = Math.max(0, A.z - 1 + dz * k);
+    ch.x = A.x + dx * k;
+    ch.y = A.y + dy * k;
+    ch.z = Math.max(0, A.z - NECK + dz * k);
     this.chainTautAt = this.t;
     if (ts.phase === "air") {
       const nx = dx / d;
@@ -1576,6 +1956,22 @@ export class Scene {
       this.moodUntil = t + 5;
     }
     for (let i = 0; i < 6; i++) this.spawn("star", x, y);
+    // empujón: lo aleja del dedo
+    {
+      let dx = this.head.x - x;
+      let dy = this.head.y + 12 - y;
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len;
+      dy /= len;
+      this.nudge.vx += dx * 60;
+      this.nudge.vy += dy * 30;
+      if (!this.ch.seat && !this.toss) {
+        const wx = (dx + 2 * dy) / 2;
+        const wy = (2 * dy - dx) / 2;
+        const wl = Math.hypot(wx, wy) || 1;
+        this.push = { vx: (wx / wl) * 40, vy: (wy / wl) * 40 };
+      }
+    }
     if (this.mode === "life" && ACTIVITIES[this.activity]?.sleep) this.emote = { name: "bang", color: col("#ffd36b"), start: t, until: t + 1.2 };
     this.hits = this.hits.filter((h) => t - h < 12);
     this.hits.push(t);
@@ -1595,9 +1991,12 @@ export class Scene {
   }
 
   // Arrastrar el dedo encima: corazones, ojitos felices y se acurruca.
-  pet(dist) {
+  pet(dist, dx = 0, dy = 0) {
     const t = this.t;
     this.petAcc += dist;
+    // la caricia lo mueve un poquito para donde va tu dedo
+    this.nudge.vx += clamp(dx, -20, 20) * 1.2;
+    this.nudge.vy += clamp(dy, -20, 20) * 0.6;
     this.pettingUntil = t + 0.35;
     this.lastPet = t;
     this.hurtUntil = 0;
@@ -1683,6 +2082,7 @@ export class Scene {
     this.applyLight(b);
     this.drawBulb(b);
     this.drawParticles(b);
+    this.drawBee(b);
     this.drawEmote(b);
     this.drawThought(b);
 
@@ -1725,30 +2125,42 @@ export class Scene {
     fillX(b, 96, -4, 0, -6, 72, () => edge);
     fillTop(b, 0, -4, 96, 0, 72, () => cap);
 
-    // Su "ventana": un rectángulo dibujado con tiza en la pared, con cruz al medio y repisa.
+    // Su "ventana": un rectángulo de tiza con doble línea en cada lado.
     // Las líneas tiemblan un poco (hecho a mano) y la tiza deja huecos y polvito.
     const chalk = col("#f6f3ea");
     const chalkDim = col("#c9c6bc");
     const dust = col("#55534e");
     fillY(b, 0, 28, 56, 14, 48, (x, Y, z, px, py) => {
-      const l = 31 + Math.sin(z * 0.55) * 0.35;
-      const r = 52 + Math.sin(z * 0.4 + 1) * 0.35;
-      const bot = 19 + Math.sin(x * 0.5) * 0.3;
-      const top = 45 + Math.sin(x * 0.35 + 2) * 0.4;
-      const midX = 41.5 + Math.sin(z * 0.6) * 0.3;
-      const midZ = 32 + Math.sin(x * 0.45 + 1) * 0.3;
-      const inside = x > l - 0.6 && x < r + 0.6 && z > bot - 0.6 && z < top + 0.9; // la esquina de arriba se pasa un poquito
-      const near = (v, at, w = 0.62) => Math.abs(v - at) < w;
-      const line =
-        (inside && (near(x, l) || near(x, r) || near(z, bot) || near(z, top))) ||
-        (x > l && x < r && near(x, midX, 0.45) && z > bot && z < top) ||
-        (z > bot && z < top && near(z, midZ, 0.45) && x > l && x < r) ||
-        (near(z, bot - 1.6, 0.5) && x > l - 2 && x < r + 2); // la repisa
+      const wob = (v, k, p) => Math.sin(v * k + p) * 0.3;
+      const near = (v, at) => Math.abs(v - at) < 0.55;
+      // dos rectángulos, uno dentro del otro
+      let line = false;
+      for (const g of [0, 2.2]) {
+        const l = 31 + g + wob(z, 0.55, g);
+        const r = 52 - g + wob(z, 0.4, 1 + g);
+        const bot = 19 + g + wob(x, 0.5, g);
+        const top = 45 - g + wob(x, 0.35, 2 + g);
+        const over = g ? 0 : 0.8; // la de afuera se pasa un poquito en las esquinas
+        if ((near(x, l) || near(x, r)) && z > bot - over && z < top + over) line = true;
+        if ((near(z, bot) || near(z, top)) && x > l - over && x < r + over) line = true;
+      }
       const h = hash(px, py);
       if (line) return h < 0.07 ? 0 : h < 0.25 ? chalkDim : chalk; // huecos de la tiza
-      // polvito de tiza bajo la repisa
-      if (z < bot - 2 && z > bot - 6 && x > l && x < r && h > 0.93) return dust;
+      // polvito de tiza abajo
+      if (z < 17 && z > 13 && x > 31 && x < 52 && h > 0.93) return dust;
       return 0;
+    });
+    // Su dibujo grande pegado con cinta en la pared izquierda
+    const art = this.wallArt;
+    fillX(b, 0, PAPER.y0 - 0.8, PAPER.y1, PAPER.z0 - 0.8, PAPER.z1, (X, y, z, px, py) => {
+      if (y < PAPER.y0 || z < PAPER.z0) return col("#1b1b1b"); // sombrita del papel
+      const c = Math.floor(PAPER.y1 - y);
+      const r = Math.floor(PAPER.z1 - z);
+      const tape = (c <= 1 || c >= 26) && r <= 1;
+      if (tape) return col("#cfc9b6");
+      const ink = art[r]?.[c];
+      if (ink) return col(ink);
+      return hash(px, py) > 0.9 ? col("#dcd7c8") : col("#ebe7db");
     });
     // Mancha de humedad
     fillX(b, 0, 52, 64, 0, 12, (X, y, z) => (Math.hypot((y - 58) / 6, z / 12) < 1 ? col("#232323") : 0));
@@ -1792,23 +2204,23 @@ export class Scene {
     }
   }
 
-  // La cadena, tirada en el piso desde el radiador hasta su tobillo, con holgura.
+  // La cadena, tirada en el piso desde el radiador hasta su collar, con holgura.
   // ---------- La cadena (física de eslabones) ----------
-  // Va del radiador a su tobillo. Cada eslabón pesa: cae al piso, se arrastra con roce,
+  // Va del radiador a su collar. Cada eslabón pesa: cae al piso, se arrastra con roce,
   // cuelga si lo levantas, se amontona si está floja y queda recta cuando se estira.
 
-  // Dónde está su tobillo en el sótano (a partir de donde se dibujó).
-  ankleWorld() {
+  // Dónde está la argolla de su collar en el sótano (a partir de donde se dibujó).
+  tieWorld() {
     const ch = this.ch;
-    if (!this.ankle) return { x: ch.x - 1.5, y: ch.y + 1, z: 1 };
+    if (!this.tie) return { x: ch.x, y: ch.y, z: 14 };
     const [fx] = proj(ch.x, ch.y, 0);
-    const u = this.ankle.x + 0.5 - fx;
-    return { x: ch.x + u / 2, y: ch.y - u / 2, z: Math.max(0.5, (ch.x + ch.y) / 2 + OY - (this.ankle.y + 0.5)) };
+    const u = this.tie.x + 0.5 - fx;
+    return { x: ch.x + u / 2, y: ch.y - u / 2, z: Math.max(0.5, (ch.x + ch.y) / 2 + OY - (this.tie.y + 0.5)) };
   }
 
   initChain() {
     const A = CHAIN_ANCHOR;
-    const E = this.ankleWorld();
+    const E = this.tieWorld();
     this.chain = [];
     for (let i = 0; i <= CHAIN_LINKS; i++) {
       const k = i / CHAIN_LINKS;
@@ -1841,7 +2253,7 @@ export class Scene {
     }
     const A = CHAIN_ANCHOR;
     const hang = this.toss?.phase === "chain" ? this.toss : null;
-    const E = hang ? hang.p : this.ankleWorld();
+    const E = hang ? hang.p : this.tieWorld();
     const BK = SPOTS.bucket;
     for (let it = 0; it < 20; it++) {
       Object.assign(pts[0], { x: A.x, y: A.y, z: A.z });
@@ -1919,7 +2331,7 @@ export class Scene {
   }
 
   drawChain(b) {
-    if (!this.chain || !this.ankle) return;
+    if (!this.chain || !this.tie) return;
     const pts = this.chain;
     const N = pts.length - 1;
     const taut = this.chainTaut > 0.8; // estirada al máximo: se ve más clara
@@ -1930,16 +2342,23 @@ export class Scene {
       b.dim(sx, sy, 0.18);
     }
     const scr = pts.map((p) => proj(p.x, p.y, p.z));
-    scr[N] = [this.ankle.x + 0.5, this.ankle.y + 0.5];
-    const c1 = taut ? col("#a3abb6") : col("#7d8590");
-    const c2 = col("#4d535b");
+    scr[N] = [this.tie.x + 0.5, this.tie.y + 0.5];
+    // cadena negra con brillitos en los eslabones (más claros si está estirada)
+    const c1 = col(taut ? "#1e1e1e" : "#0b0b0b");
+    const c2 = col(taut ? "#9a9a9a" : "#7a7a7a");
     let step = 0;
     for (let i = 0; i < N; i++) {
       let [x0, y0] = scr[i];
       let [x1, y1] = scr[i + 1];
       if (yank) (y0 += Math.sin(i * 1.7 + this.t * 90) * 0.6), (y1 += Math.sin((i + 1) * 1.7 + this.t * 90) * 0.6);
       const m = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
-      for (let k = 0; k < m; k++) b.set(lerp(x0, x1, k / m), lerp(y0, y1, k / m), step++ % 3 === 2 ? c2 : c1);
+      for (let k = 0; k < m; k++) {
+        const x = lerp(x0, x1, k / m);
+        const y = lerp(y0, y1, k / m);
+        // dos pixeles de grueso: eslabón negro con brillito arriba cada tanto
+        b.set(x, y + 1, c1);
+        b.set(x, y, step++ % 3 === 2 ? c2 : c1);
+      }
     }
   }
 
@@ -1983,6 +2402,67 @@ export class Scene {
       box(b, 84, 1, 18, 4, 2, 2, pipe);
     });
 
+    // Plato de perro rojo con agua
+    add(BOWL.x + BOWL.y, (b) => {
+      const [cx, cy] = proj(BOWL.x, BOWL.y, 0);
+      ellipse(b, cx, cy, 7.4, 3.9, col("#1c1c1c"));
+      ellipse(b, cx, cy, 6.6, 3.3, col("#7e1f1b"));
+      ellipse(b, cx, cy - 2, 6.4, 3.1, col("#1c1c1c"));
+      ellipse(b, cx, cy - 2, 5.8, 2.7, col("#c0362e"));
+      ellipse(b, cx, cy - 2, 4.4, 1.9, col("#3f6f92")); // agua
+      const shine = Math.floor(this.t * 1.5) % 4;
+      b.set(cx - 2 + shine * 0.5, cy - 3, col("#bfe3ff")), b.set(cx - 1 + shine * 0.5, cy - 3, col("#bfe3ff"));
+    });
+
+    // Mesita de madera contra la pared izquierda, con el microondas encima
+    add(TABLE.x1 + TABLE.y0 - 6, (b) => {
+      const wood = M("#6b4a2f");
+      const T = TABLE;
+      for (const [x, y] of [[T.x1 - 1.2, T.y0 + 0.4], [T.x1 - 1.2, T.y1 - 1.4]]) box(b, x, y, 0, 1, 1, T.h - 1.5, wood);
+      box(b, 0, T.y0, T.h - 1.5, T.x1, T.y1 - T.y0, 1.5, M("#7a5436"));
+      const m = MICRO;
+      const inside = this.activity === "micro" && this.ch.spot === "micro" && this.mode === "life";
+      box(b, m.x0, m.y0, m.z0, m.x1 - m.x0, m.y1 - m.y0, m.z1 - m.z0, {
+        ...M("#c3c8ce"),
+        rightFn: (X, y, z) => {
+          // puerta con ventanita y el panel de botones
+          if (y > m.y1 - 4.6) {
+            if (y < m.y1 - 1 && z > m.z0 + 5.5 && z < m.z0 + 7.5) return col("#49e06a"); // la hora en verde
+            if (y < m.y1 - 1 && z > m.z0 + 1.5 && z < m.z0 + 4.5 && Math.floor(y) % 2 === 0 && Math.floor(z) % 2 === 0) return col("#8c9198");
+            return col("#2b2f33");
+          }
+          if (Math.abs(y - (m.y1 - 5.2)) < 0.5 && z > m.z0 + 2 && z < m.z1 - 2) return col("#8c9198"); // manija
+          if (y > m.y0 + 1.4 && y < m.y1 - 6.2 && z > m.z0 + 1.8 && z < m.z1 - 1.8) return col(inside ? "#cdb86a" : "#1e2326"); // vidrio
+          return col("#a9aeb5");
+        },
+      });
+      if (inside) {
+        // él adentro, asomado a la ventanita
+        const [wx, wy] = proj(m.x1, (m.y0 + 1.4 + m.y1 - 6.2) / 2, (m.z0 + m.z1) / 2 - 0.5);
+        const X = Math.round(wx);
+        const Y = Math.round(wy) + 1;
+        ellipse(b, X, Y, 3.2, 2.4, PAL.g);
+        b.set(X - 4, Y - 1, PAL.g), b.set(X + 4, Y - 1, PAL.G);
+        b.set(X - 1, Y, PAL.e), b.set(X + 1, Y, PAL.e), b.set(X + 2, Y, PAL.v);
+        if (Math.floor(this.t * 0.7) % 4 === 0) b.set(X - 2, Y - 2, col("#ffffff")); // golpecito al vidrio
+      }
+    });
+
+    // Candado donde la cadena se engancha al radiador
+    add(41, (b) => {
+      const [x, y] = proj(CHAIN_ANCHOR.x, CHAIN_ANCHOR.y, CHAIN_ANCHOR.z);
+      const X = Math.round(x);
+      const Y = Math.round(y);
+      const dark = col("#3a3e44");
+      const body = col("#8a9098");
+      const hi = col("#d4d9de");
+      // arco de arriba
+      b.set(X - 1, Y - 1, hi), b.set(X - 1, Y - 2, hi), b.set(X, Y - 3, hi), b.set(X + 1, Y - 2, col("#8a8a8a")), b.set(X + 1, Y - 1, hi);
+      // cuerpo
+      for (let dy = 0; dy <= 3; dy++) for (let dx = -2; dx <= 2; dx++) b.set(X + dx, Y + dy, Math.abs(dx) === 2 || dy === 3 ? dark : dx === -1 && dy === 0 ? hi : body);
+      b.set(X, Y + 1, dark), b.set(X, Y + 2, dark); // ojo de la llave
+    });
+
     // Balde volteado frente a su ventana de tiza
     add(SPOTS.bucket.x + SPOTS.bucket.y - 2, (b) => {
       const [cx, cy] = proj(SPOTS.bucket.x, SPOTS.bucket.y, 0);
@@ -2017,6 +2497,15 @@ export class Scene {
   drawRoach(b) {
     const r = this.roach;
     const [x, y] = proj(r.x, r.y, 0);
+    if (r.dead) {
+      // aplastada: una manchita café con las patitas abiertas
+      const X = Math.round(x);
+      const Y = Math.round(y);
+      for (let i = -3; i <= 3; i++) b.set(X + i, Y - 1, col(Math.abs(i) === 3 ? "#3a2416" : "#5a3420"));
+      for (let i = -2; i <= 2; i++) b.set(X + i, Y - 2, col("#4a2a1a")), b.set(X + i, Y, col("#3a2416"));
+      for (const [dx, dy] of [[-4, -3], [4, -3], [-4, 1], [4, 1], [-5, -1], [5, -1]]) b.set(X + dx, Y + dy, col("#2a1a10"));
+      return;
+    }
     const legs = Math.floor(r.frame) % 2;
     const body = col("#4a2a1a");
     const hi = col("#7a4a2c");
@@ -2047,6 +2536,7 @@ export class Scene {
       else if (speaking) arm = "talk";
     }
     let mouth = 0;
+    this.zAt = null;
     if (speaking) {
       const c = this.speech.full[Math.floor(this.speech.shown)] || " ";
       mouth = /[\p{L}\p{N}]/u.test(c) && Math.sin(t * 15) > -0.2 ? 1 : 0;
@@ -2055,9 +2545,63 @@ export class Scene {
     const asleep = Boolean(act?.sleep);
     const flinch = t < this.flinchUntil;
     const petting = t < this.pettingUntil;
-    let face = asleep || act?.spot === "corner" ? "sad" : mood;
+    const atSpot = Boolean(act && act.spot === ch.spot);
+    let face = asleep || act?.spot === "corner" ? "sad" : atSpot && act.mood ? act.mood : mood;
     if (petting) face = "happy";
     if (flinch) face = "hurt";
+    this.thinkAt = null;
+    // te empuja un poquito: golpes y caricias
+    const nx = this.nudge.x;
+    const ny = this.nudge.y;
+
+    // adentro del microondas no se ve: la cadena entra por la puerta
+    if (atSpot && act.hidden) {
+      const [dx, dy] = proj(MICRO.x1, (MICRO.y0 + MICRO.y1) / 2, MICRO.z0 + 2);
+      this.tie = { x: Math.round(dx), y: Math.round(dy) };
+      // su globito de diálogo sale desde la ventanita
+      const [wx, wy] = proj(MICRO.x1, (MICRO.y0 + MICRO.y1) / 2 - 3, MICRO.z1);
+      this.head = { x: Math.round(wx), y: Math.round(wy), foot: Math.round(wy) + 10 };
+      return;
+    }
+
+    // Acostado (durmiendo acurrucado de lado, o boca abajo con la cara en el plato): se dibuja girado
+    if (seat && (seat.pose === "curl" || seat.pose === "dive")) {
+      const [sx, sy] = proj(ch.x, ch.y, 0);
+      for (let y = -2; y <= 2; y++) for (let x = -12; x <= 12; x++) if ((x / 11) ** 2 + (y / 2.6) ** 2 <= 1) b.dim(sx + x, sy + y, 0.3);
+      let sprite;
+      let map;
+      if (seat.pose === "curl") {
+        // acurrucado abrazando las rodillas, tendido de lado; respira despacito
+        const v = this.sleepVariant || { view: "front", side: 1 };
+        sprite = buildSprite({ view: v.view, pose: "hug", mood: "neutral", blink: true, t });
+        const breathe = 1 + Math.sin(t * 2) * 0.03;
+        map = blitX(b, sprite, sx + nx, sy - 8 + ny, 14, 20, (v.side * Math.PI) / 2, breathe, 1);
+      } else {
+        // boca abajo con la cara metida en el plato, brazos abiertos como nadando
+        const [bx, by] = proj(BOWL.x, BOWL.y, 0);
+        sprite = buildSprite({ view: "back", pose: "flail", frame: Math.floor(t * 2) % 2, t });
+        // tendido en el piso: el cuerpo se ve acortado hacia atrás
+        map = blitX(b, sprite, bx + nx, by - 2 + ny, 14, 8, Math.PI + Math.sin(t * 1.5) * 0.05, 1, 0.6);
+      }
+      const [tx, ty] = map(sprite.tie.x + 0.5, sprite.tie.y + 0.5);
+      this.tie = { x: Math.round(tx), y: Math.round(ty) };
+      const [hx, hy] = map(14, 8);
+      const [cx, cy] = map(14, 17);
+      this.head = { x: Math.round(cx), y: Math.round(cy) - 12, foot: Math.round(cy) + 8 };
+      this.zAt = { x: hx, y: hy - 4 }; // de dónde salen las zzz
+      this.thinkAt = { x: Math.round(cx) - 4, y: Math.round(cy) - 14 };
+      return;
+    }
+
+    if (atSpot && act.mood === "cry" && Math.random() < 0.12) this.spawn("tear", fx + (Math.random() < 0.5 ? -4 : 5) + nx, fy - 18 + ny);
+    // tomando agua: lengüetazos con la cabeza hacia el plato
+    if (atSpot && act.lap) {
+      mouth = Math.sin(t * 9) > 0 ? 1 : 0;
+      if (Math.random() < 0.04) {
+        const [bx, by] = proj(BOWL.x, BOWL.y, 2);
+        this.spawn("bubble", bx + (Math.random() - 0.5) * 5, by);
+      }
+    }
 
     let sprite;
     let mirror = false;
@@ -2077,6 +2621,7 @@ export class Scene {
         look: ch.moving ? 1 : ch.look,
         t,
         flip: ch.mirror,
+        mirrorAt: Math.floor(t / 5) % 2 ? "us" : "self", // a ratos te apunta con el espejo, a ratos se mira
       });
       mirror = ch.mirror;
     }
@@ -2088,10 +2633,10 @@ export class Scene {
     let tilt = arm === "ear" ? -1 : 0;
     if (flinch) tilt += Math.floor(t * 30) % 2 ? 1 : -1; // se sacude del golpe
     else if (petting) tilt += Math.round(Math.sin(t * 6)); // se acurruca en tu mano
-    blit(b, sprite, fx + tilt, fy, mirror);
-    const x0 = Math.round(fx + tilt) - (mirror ? sprite.w - 1 - sprite.ax : sprite.ax);
-    const y0 = Math.round(fy) - sprite.ay;
-    this.ankle = { x: x0 + (mirror ? sprite.w - 1 - sprite.ankle.x : sprite.ankle.x), y: y0 + sprite.ankle.y };
+    blit(b, sprite, fx + tilt + nx, fy + ny, mirror);
+    const x0 = Math.round(fx + tilt + nx) - (mirror ? sprite.w - 1 - sprite.ax : sprite.ax);
+    const y0 = Math.round(fy + ny) - sprite.ay;
+    this.tie = { x: x0 + (mirror ? sprite.w - 1 - sprite.tie.x : sprite.tie.x), y: y0 + sprite.tie.y };
     this.head = { x: Math.round(fx), y: y0 + 2, foot: Math.round(fy) };
   }
 
@@ -2114,27 +2659,22 @@ export class Scene {
     let at = [fx, fy - 13];
     let wide = 1;
     if (ts.phase === "chain") {
-      // cabeza abajo, colgando del tobillo, siguiendo la línea de la cadena
+      // agarrado de la cadena con las dos manos, colgando del collar bajo tu dedo
       pose = "dangle";
       frame = Math.floor(t * 3) % 2;
       const [px, py] = proj(ts.p.x, ts.p.y, ts.p.z);
       const [gx, gy] = proj(ts.grip.x, ts.grip.y, ts.grip.z);
-      let dx = px - gx;
-      let dy = py - gy;
+      let dx = gx - px;
+      let dy = gy - py;
       const len = Math.hypot(dx, dy);
-      if (len < 2) (dx = 0), (dy = 1);
+      if (len < 2) (dx = 0), (dy = -1);
       else (dx /= len), (dy /= len);
-      // si el cuerpo no cabe hasta el piso, queda tendido en el piso
-      const room = proj(ts.p.x, ts.p.y, 0)[1] - py;
-      if (dy * 26 > room) {
-        dy = Math.max(0, room) / 26;
-        dx = (dx >= 0 ? 1 : -1) * Math.sqrt(1 - dy * dy);
-      }
       ang = Math.atan2(dx, -dy);
-      pivX = 12.5; // su tobillo con el grillete
-      pivY = 29.5;
+      // con los pies en el piso solo se inclina hacia donde lo jalas
+      if (ts.p.z <= NECK + 0.5) ang = clamp(ang, -0.5, 0.5);
+      pivX = 13.5; // la argolla del collar
+      pivY = 18.5;
       at = [px, py];
-      wide = 1 + (1 - Math.min(1, room / 26)) * 0.7;
     } else if (ts.phase === "held") {
       pose = "dangle";
       ang = ts.ang;
@@ -2145,17 +2685,17 @@ export class Scene {
       sy = 1 + st;
       sx = 1 - st * 0.5;
       if (ts.taut) {
-        // la cadena no da más: el pie queda clavado donde termina la cadena
+        // la cadena no da más: el collar queda clavado donde termina la cadena
         // y el cuerpo se estira hacia tu dedo
-        const [ax, ay] = proj(ch.x - 1.5, ch.y + 1, ch.z + 1);
+        const [ax, ay] = proj(ch.x, ch.y, ch.z + NECK);
         const dx = ts.fx - ax;
         const dy = ts.fy - ay;
         const len = Math.hypot(dx, dy) || 1;
         ang = Math.atan2(dx / len, -dy / len);
         ts.ang = ang;
         ts.av = 0;
-        pivX = 12.5;
-        pivY = 29.5;
+        pivX = 13.5;
+        pivY = 18.5;
         at = [ax + (Math.floor(t * 24) % 2 ? 0.5 : -0.5), ay]; // forcejea
         sy = clamp(len / 27, 1, 1.3);
         sx = 1 / Math.sqrt(sy);
@@ -2219,8 +2759,8 @@ export class Scene {
     const sprite = buildSprite({ view, pose, frame, mood, t });
     const map = blitX(b, sprite, at[0], at[1], pivX, pivY, ang, sx, sy);
     this.dispAng = ang;
-    const [ax, ay] = map(sprite.ankle.x + 0.5, sprite.ankle.y + 0.5);
-    this.ankle = { x: Math.round(ax), y: Math.round(ay) };
+    const [ax, ay] = map(sprite.tie.x + 0.5, sprite.tie.y + 0.5);
+    this.tie = { x: Math.round(ax), y: Math.round(ay) };
     const [hx, hy] = map(14, 9);
     this.starAt = { x: hx, y: hy - (ts.phase === "down" && ts.kind !== "trasero" ? 4 : 9) };
     const [cx, cy] = map(14, 17);
@@ -2232,7 +2772,7 @@ export class Scene {
     const level = this.lightLevel();
     const on = level > 0;
     const dark = lerp(0.84, 0.48, level);
-    const [lx, ly] = proj(BULB.x, BULB.y, BULB.z);
+    const [lx, ly] = this.bulbScreen();
     const flicker = level;
     const d = b.d;
     for (let y = 0; y < b.h; y++) {
@@ -2257,10 +2797,44 @@ export class Scene {
     }
   }
 
+  // Dónde está la bombilla en la pantalla (se mece colgando de su cable).
+  bulbScreen() {
+    const [cx, cy] = proj(BULB.x, BULB.y, 72);
+    const L = 72 - BULB.z;
+    return [cx + Math.sin(this.lamp.ang) * L, cy + Math.cos(this.lamp.ang) * L];
+  }
+
+  lampAt(cx, cy) {
+    const [x, y] = this.toLow(cx, cy);
+    const [bx, by] = this.bulbScreen();
+    return Math.hypot(x - bx, y - by) < 7;
+  }
+
+  // Tocar la bombilla: se mece, saltan chispas y parpadea. Sin energía, se prende un minuto.
+  touchLamp(cx, cy) {
+    const t = this.t;
+    const [x] = this.toLow(cx, cy);
+    const [bx, by] = this.bulbScreen();
+    this.lamp.av += (x < bx ? 1 : -1) * (2.5 + Math.random());
+    for (let i = 0; i < 7; i++) this.spawn("spark2", bx, by);
+    navigator.vibrate?.(8);
+    if (this.offDuty) {
+      const wasOff = t >= this.lampOnUntil;
+      this.lampOnUntil = t + 60;
+      if (wasOff) {
+        this.emote = { name: "bang", color: col("#ffd36b"), start: t, until: t + 1.2 };
+        this.quip(["¡luz!", "oh… volvió la luz", "¡la prendiste!"], true);
+      }
+    }
+    this.startFlicker(null, true);
+    this.lastInteraction = t;
+  }
+
   drawBulb(b) {
     const [cx, cy] = proj(BULB.x, BULB.y, 72);
-    const [bx, by] = proj(BULB.x, BULB.y, BULB.z);
-    for (let y = cy; y < by - 2; y++) b.set(bx, y, col("#151515"));
+    const [bx, by] = this.bulbScreen();
+    const n = Math.ceil(Math.hypot(bx - cx, by - cy));
+    for (let i = 0; i < n - 2; i++) b.set(lerp(cx, bx, i / n), lerp(cy, by, i / n), col("#151515"));
     const on = this.lightLevel() > 0.5;
     ellipse(b, bx, by, 2.6, 3, col("#151515"));
     ellipse(b, bx, by, 1.8, 2.2, col(on ? "#fff3b0" : "#5a5a52"));
@@ -2274,7 +2848,14 @@ export class Scene {
       const wob = Math.round(Math.sin(p.life * 5 + p.seed) * 1.5);
       if (p.type === "heart") glyph(b, "heart", p.x + wob - 2, p.y, col("#ff6b8a"), k < 0.7 ? col("#ffffff") : 0);
       else if (p.type === "z") glyph(b, "z", p.x + wob, p.y, col("#cfd6e6"));
-      else if (p.type === "puff") {
+      else if (p.type === "spark2") {
+        b.set(p.x, p.y, col(k < 0.4 ? "#ffffff" : "#ffd36b"));
+      } else if (p.type === "bubble") {
+        b.set(p.x + wob, p.y, col("#cfeaff"));
+        if (k < 0.5) b.set(p.x + wob + 1, p.y - 1, col("#ffffff"));
+      } else if (p.type === "tear") {
+        b.set(p.x, p.y, col("#8fd0ff"));
+      } else if (p.type === "puff") {
         if (k < 0.8) b.set(p.x, p.y, col("#8f8f86")), b.set(p.x + 1, p.y, col("#6f6f68"));
       } else if (p.type === "star") {
         const c = k < 0.5 ? col("#ffffff") : col("#ffe066");
@@ -2305,12 +2886,15 @@ export class Scene {
 
   // Burbujas de pensamiento: cuando piensa una respuesta, puntitos; mirando la pared, lo que imagina.
   drawThought(b) {
-    const imagining = this.mode === "life" && this.ch.arrived && this.activity === "wall";
+    const dream = this.mode === "life" && this.ch.arrived && !this.toss ? ACTIVITIES[this.activity]?.thoughts : null;
+    const imagining = Boolean(dream) && THOUGHTS[dream].includes(this.idea);
     if (!(this.thinking && this.ch.arrived) && !imagining) return;
-    const x = this.head.x + 10;
-    const y = this.head.y - 4;
+    const at = this.thinkAt || this.head;
+    const x = at.x + 10;
+    const y = at.y - 4;
     const o = col("#24181c");
-    const w = col("#ffffff");
+    // bajo el mar la nube es celeste; en el campo, verdecita
+    const w = col(dream === "sea" && !this.thinking ? "#d6ecff" : dream === "nature" && !this.thinking ? "#eaf7dc" : "#ffffff");
     ellipse(b, x, y + 2, 1.8, 1.8, o);
     ellipse(b, x, y + 2, 1, 1, w);
     ellipse(b, x + 4, y - 2, 2.6, 2.6, o);

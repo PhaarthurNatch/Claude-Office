@@ -1,6 +1,15 @@
 import { Scene, makeDrawing } from "./scene.js";
 
-const scene = new Scene(document.getElementById("scene"));
+// Si la última vez estaba sin energía, la luz empieza apagada (sin un segundo de luz al abrir).
+const startOff = (() => {
+  try {
+    const u = JSON.parse(localStorage.getItem("claude-office:usage") || "null");
+    return Boolean(u?.limited) && (!u.limitedUntil || u.limitedUntil * 1000 > Date.now());
+  } catch {
+    return false;
+  }
+})();
+const scene = new Scene(document.getElementById("scene"), { offDuty: startOff });
 window.scene = scene; // útil para depurar desde la consola
 const log = document.getElementById("log");
 const form = document.getElementById("form");
