@@ -639,6 +639,9 @@ export class Scene {
     this.lastInteraction = 0;
     this.offDuty = false;
     this.chatOpen = true;
+    // La bombilla parpadea de vez en cuando (cada medio minuto a un par de minutos).
+    this.nextFlicker = 20 + Math.random() * 40;
+    this.flicker = null;
     // Toques: rápido = golpecito, arrastrando = cariño.
     this.touches = new Map();
     this.flinchUntil = 0;
@@ -970,6 +973,7 @@ export class Scene {
     }
 
     this.updateRoach(dt, doing);
+    this.updateFlicker(doing);
 
     for (const p of this.particles) {
       p.life += dt;
@@ -977,6 +981,37 @@ export class Scene {
       p.y += p.vy * dt;
     }
     this.particles = this.particles.filter((p) => p.life < p.max);
+  }
+
+  // Parpadeo de la bombilla: una racha corta de apagones y bajones, y vuelve.
+  updateFlicker(doing) {
+    const t = this.t;
+    if (this.flicker && t > this.flicker.end) this.flicker = null;
+    if (this.flicker || t < this.nextFlicker) return;
+    this.nextFlicker = t + 30 + Math.random() * 90;
+    if (this.offDuty) return;
+    const steps = [];
+    let at = t;
+    const n = 3 + Math.floor(Math.random() * 5);
+    for (let i = 0; i < n; i++) {
+      const off = Math.random() < 0.5;
+      steps.push({ from: at, to: at + 0.04 + Math.random() * 0.09, level: off ? 0 : 0.25 + Math.random() * 0.4 });
+      at = steps[steps.length - 1].to + 0.04 + Math.random() * (i === 0 ? 0.25 : 0.12);
+    }
+    // a veces se apaga un poquito más largo antes de volver
+    if (Math.random() < 0.35) steps.push({ from: at, to: at + 0.3 + Math.random() * 0.3, level: 0 }), (at += 0.7);
+    this.flicker = { steps, end: at };
+    // si está despierto, mira la bombilla con curiosidad
+    if (doing !== "sleep" && !this.toss && Math.random() < 0.6) this.emote = { name: "q", color: col("#ffd36b"), start: t + 0.3, until: t + 1.8 };
+  }
+
+  // Qué tan prendida está la bombilla ahora (1 = normal, 0 = apagada).
+  lightLevel() {
+    if (this.offDuty) return 0;
+    const f = this.flicker;
+    if (!f) return 1;
+    const step = f.steps.find((s) => this.t >= s.from && this.t < s.to);
+    return step ? step.level : 1;
   }
 
   // La cucaracha camina despacio por el piso; si él juega con ella, se queda cerca.
@@ -1818,10 +1853,11 @@ export class Scene {
 
   // La única luz: la bombilla pelada. Sin energía, se apaga.
   applyLight(b) {
-    const on = !this.offDuty;
-    const dark = on ? 0.48 : 0.84;
+    const level = this.lightLevel();
+    const on = level > 0;
+    const dark = lerp(0.84, 0.48, level);
     const [lx, ly] = proj(BULB.x, BULB.y, BULB.z);
-    const flicker = on && Math.sin(this.t * 23) > 0.97 ? 0.85 : 1;
+    const flicker = level;
     const d = b.d;
     for (let y = 0; y < b.h; y++) {
       for (let x = 0; x < b.w; x++) {
@@ -1849,7 +1885,7 @@ export class Scene {
     const [cx, cy] = proj(BULB.x, BULB.y, 72);
     const [bx, by] = proj(BULB.x, BULB.y, BULB.z);
     for (let y = cy; y < by - 2; y++) b.set(bx, y, col("#151515"));
-    const on = !this.offDuty;
+    const on = this.lightLevel() > 0.5;
     ellipse(b, bx, by, 2.6, 3, col("#151515"));
     ellipse(b, bx, by, 1.8, 2.2, col(on ? "#fff3b0" : "#5a5a52"));
     if (on) b.set(bx - 1, by - 1, col("#ffffff"));
@@ -1886,7 +1922,7 @@ export class Scene {
       }
     }
     const e = this.emote;
-    if (!e || this.t > e.until) return;
+    if (!e || this.t > e.until || this.t < e.start) return;
     const pop = this.t - e.start < 0.15 ? 2 : 0;
     glyph(b, e.name, this.head.x + 11, this.head.y - 8 - pop, e.color, col("#ffffff"));
   }
