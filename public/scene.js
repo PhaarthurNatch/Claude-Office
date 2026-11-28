@@ -271,6 +271,12 @@ export function buildSprite(o = {}) {
     if (c && X >= 0 && Y >= 0 && X < W && Y < H) g[Y * W + X] = c;
   };
   const U = (x, y, c) => P(x, y + bob + drop, c); // parte de arriba (baja si está agachado)
+  // un brazo con su contorno oscuro (si pasa por delante de la cabeza o el cuerpo igual se distingue)
+  const limb = (pts, c) => {
+    const on = new Set(pts.map(([x, y]) => `${x},${y}`));
+    for (const [x, y] of pts) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!on.has(`${x + dx},${y + dy}`)) U(x + dx, y + dy, PAL.o);
+    for (const [x, y] of pts) U(x, y, c);
+  };
 
   // Piernas, flaquitas
   const sole = col("#b4cc8a"); // planta del pie (más clarita)
@@ -361,8 +367,10 @@ export function buildSprite(o = {}) {
     // de espaldas: la espalda curvada hacia adelante y los codos a los lados
     U(8, 17, PAL.g), U(8, 18, PAL.g), U(17, 17, PAL.G), U(17, 18, PAL.G);
   } else {
-    if (!special && (arm !== "reach" || back)) leftArm();
-    if (!special && (["none", "pet"].includes(arm) || (arm === "mirror" && o.mirrorAt !== "us") || back)) rightArm();
+    // El brazo de siempre solo se dibuja si ese lado no está haciendo otra cosa
+    // (así no queda una mano "de más" colgando del mismo lado).
+    if (!special && arm !== "ear" && (arm !== "reach" || back)) leftArm(); // izquierdo: oreja al tubo o mano arriba
+    if (!special && (arm === "none" || arm === "ear" || back)) rightArm(); // derecho: saludar, hablar, pensar, cariño, espejo
     if (arm === "pet" && !back) {
       for (const [x, y] of [[16, 16], [17, 17], [18, 18], [19, 19]]) U(x, y, PAL.G);
       U(20, 20, PAL.g);
@@ -421,22 +429,18 @@ export function buildSprite(o = {}) {
   }
 
   if (!back) {
-    // Brazos de acción delante del cuerpo
+    // Brazos de acción delante del cuerpo (con contorno, para que se vean sobre la cabeza y la cara)
     if (arm === "wave") {
       const w = Math.sin(t * 14) > 0 ? 1 : 0;
-      for (const [x, y] of [[16, 15], [17, 14], [17, 13]]) U(x, y, PAL.G);
-      U(18 + w, 12, PAL.g);
+      limb([[16, 15], [17, 14], [17, 13], [18 + w, 12]], PAL.G);
     } else if (arm === "talk") {
       const up = Math.sin(t * 3) > 0 ? 1 : 0;
-      for (const [x, y] of [[16, 16], [17, 16], [18, 15 - up]]) U(x, y, PAL.G);
-      U(19, 14 - up, PAL.g);
+      limb([[16, 16], [17, 16], [18, 15 - up], [19, 14 - up]], PAL.G);
     } else if (arm === "chin") {
-      for (const [x, y] of [[16, 16], [15, 15], [14, 14]]) U(x, y, PAL.G);
-      U(13, 13, PAL.g);
+      limb([[16, 16], [15, 15], [14, 14], [13, 13]], PAL.G);
     } else if (arm === "reach") {
       const w = Math.sin(t * 1.5) > 0 ? 1 : 0;
-      for (const [x, y] of [[9, 15], [8, 14], [8, 13], [7, 12]]) U(x, y, PAL.g);
-      U(7 - w, 11, PAL.g);
+      limb([[9, 15], [8, 14], [8, 13], [7, 12], [7 - w, 11]], PAL.g);
       rightArm();
     }
 
@@ -544,8 +548,7 @@ export function buildSprite(o = {}) {
     }
   } else if (arm === "ear") {
     // de espaldas, con la mano en el tubo y la cabeza ladeada
-    for (const [x, y] of [[9, 15], [8, 14], [7, 13], [6, 12]]) U(x, y, PAL.g);
-    U(5, 11, PAL.g);
+    limb([[9, 15], [8, 14], [7, 13], [6, 12], [5, 11]], PAL.g);
   }
 
   scorch(g, W, o.burn || 0);
