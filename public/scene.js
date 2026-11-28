@@ -271,7 +271,11 @@ export function buildSprite(o = {}) {
   const U = (x, y, c) => P(x, y + bob + drop, c); // parte de arriba (baja si está agachado)
 
   // Piernas, flaquitas
-  if (sit) {
+  if (sit && back) {
+    // sentado de trasero visto por detrás: las piernas cuelgan por delante y no se ven;
+    // solo asoma un poquito de pie a cada lado
+    P(9, 23, PAL.G), P(16, 23, PAL.G);
+  } else if (sit) {
     for (let y = 22; y <= 24; y++) P(11, y, PAL.g), P(14, y, PAL.g);
     P(10, 25, PAL.g), P(11, 25, PAL.g), P(14, 25, PAL.g), P(15, 25, PAL.g);
   } else if (crouch) {
@@ -301,7 +305,7 @@ export function buildSprite(o = {}) {
     // grillete en el tobillo izquierdo
     P(10, 27 - lUp, PAL.s), P(11, 27 - lUp, PAL.s), P(12, 27 - lUp, PAL.S);
   }
-  if (sit || crouch) P(10, sit ? 24 : 27, PAL.s), P(11, sit ? 24 : 27, PAL.S);
+  if ((sit && !back) || crouch) P(10, sit ? 24 : 27, PAL.s), P(11, sit ? 24 : 27, PAL.S);
 
   // Trapo gris de taparrabos
   for (let x = 10; x <= 15; x++) {
@@ -745,7 +749,7 @@ export class Scene {
     if (this.toss) {
       const ph = this.toss.phase;
       if (ph === "down") return FALLS[this.toss.kind].label;
-      return { held: "en tu mano", air: "volando", soft: "aterrizando" }[ph] || "levantándose";
+      return { held: "en tu mano", chain: "colgando de la cadena", air: "volando", soft: "aterrizando" }[ph] || "levantándose";
     }
     if (this.t < this.pettingUntil + 1.5) return "recibiendo cariño";
     if (this.t < this.hurtUntil) return "le dolió";
@@ -1089,7 +1093,12 @@ export class Scene {
           q.multi = true;
           clearTimeout(q.timer);
           if (q.grabbed) (q.grabbed = false), this.release(true);
+          if (q.chain) (q.chain = false), this.releaseChain();
         }
+      } else if (!p.on && this.canGrabChain()) {
+        // tocar la cadena: la tomas con el dedo y él queda colgando del tobillo
+        const i = this.chainAt(e.clientX, e.clientY);
+        if (i >= 0) (p.chain = true), this.grabChain(i, e.clientX, e.clientY);
       } else if (p.on) {
         // mantener presionado sin mover = tomarlo
         p.timer = setTimeout(() => {
@@ -1106,6 +1115,7 @@ export class Scene {
       p.x = e.clientX;
       p.y = e.clientY;
       if (p.grabbed) return this.drag(e.clientX, e.clientY);
+      if (p.chain) return this.dragChain(e.clientX, e.clientY);
       if (!p.moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 6) (p.moved = true), clearTimeout(p.timer);
       if (p.moved && p.on && this.hitTest(e.clientX, e.clientY, 4)) this.pet(d);
     });
@@ -1115,12 +1125,155 @@ export class Scene {
       this.touches.delete(e.pointerId);
       clearTimeout(p.timer);
       if (p.grabbed) return this.release(e.type !== "pointerup");
+      if (p.chain) return this.releaseChain();
       if (e.type === "pointerup" && p.on && !p.moved && !p.multi && performance.now() - p.t0 < 350) this.hit(e.clientX, e.clientY);
     };
     canvas.addEventListener("pointerup", lift);
     canvas.addEventListener("pointercancel", lift);
     canvas.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && lift(e));
     canvas.addEventListener("contextmenu", (e) => e.preventDefault()); // mantener presionado no abre menús
+  }
+
+  // ---------- Colgarlo de la cadena ----------
+
+  canGrabChain() {
+    return Boolean(this.chain) && (!this.toss || ["down", "soft", "shake"].includes(this.toss.phase));
+  }
+
+  // Qué eslabón está bajo el dedo (-1 si ninguno).
+  chainAt(cx, cy) {
+    if (!this.chain) return -1;
+    const [x, y] = this.toLow(cx, cy);
+    let best = -1;
+    let bestD = 6;
+    for (let i = 3; i < this.chain.length - 2; i++) {
+      const q = this.chain[i];
+      const [sx, sy] = proj(q.x, q.y, q.z);
+      const d = Math.hypot(sx - x, sy - y);
+      if (d < bestD) (bestD = d), (best = i);
+    }
+    return best;
+  }
+
+  grabChain(i, cx, cy) {
+    const ch = this.ch;
+    const q = this.chain[i];
+    const seg = (CHAIN_LEN + 4) / CHAIN_LINKS;
+    const P = this.ankleWorld();
+    Object.assign(ch, { seat: null, sitT: 0, path: [], arrived: true, moving: false, view: "front", mirror: false });
+    this.toss = {
+      phase: "chain",
+      gi: i, // eslabón que queda en tu dedo (cambia al recoger cadena)
+      S: q.x + q.y,
+      lenA: i * seg, // cadena entre el radiador y donde la tomaste
+      lenB0: (CHAIN_LINKS - i) * seg, // cadena entre donde la tomaste y su tobillo
+      lenB: (CHAIN_LINKS - i) * seg,
+      grip: { x: q.x, y: q.y, z: q.z },
+      p: { x: P.x, y: P.y, z: P.z },
+      v: { x: 0, y: 0, z: 0 },
+      said: false,
+      ang: 0,
+      squash: 0,
+    };
+    this.flinchUntil = 0;
+    this.pettingUntil = 0;
+    navigator.vibrate?.(10);
+    this.dragChain(cx, cy);
+    this.lastInteraction = this.t;
+  }
+
+  // El dedo mueve el eslabón: hacia los lados por el piso, y hacia arriba lo levanta.
+  dragChain(cx, cy) {
+    const ts = this.toss;
+    if (!ts || ts.phase !== "chain") return;
+    const [lx, ly] = this.toLow(cx, cy);
+    const u = lx - OX;
+    let S = ts.S;
+    let z = S / 2 + OY - ly;
+    if (z < 0) {
+      z = 0;
+      S = 2 * (ly - OY);
+      ts.S = S;
+    }
+    let x = clamp((S + u) / 2, 1, 95);
+    let y = clamp((S - u) / 2, 1, 95);
+    z = Math.min(z, 70);
+    // no la puedes alejar del radiador más de lo que mide ese pedazo de cadena
+    const A = CHAIN_ANCHOR;
+    const d = Math.hypot(x - A.x, y - A.y, z - A.z);
+    if (d > ts.lenA) {
+      const k = ts.lenA / d;
+      x = A.x + (x - A.x) * k;
+      y = A.y + (y - A.y) * k;
+      z = Math.max(0, A.z + (z - A.z) * k);
+    }
+    ts.grip = { x, y, z };
+    this.lastInteraction = this.t;
+  }
+
+  releaseChain() {
+    const ts = this.toss;
+    if (!ts || ts.phase !== "chain") return;
+    const ch = this.ch;
+    const P = ts.p;
+    // cae con la velocidad que traía del balanceo
+    ch.x = P.x + 1.5;
+    ch.y = P.y - 1;
+    ch.z = Math.max(0, P.z - 26);
+    this.toss = { phase: "air", vx: ts.v.x, vy: ts.v.y, vz: ts.v.z, ang: this.dispAng || Math.PI, spin: (Math.random() - 0.5) * 4, maxImpact: 0, squash: 0, said: true };
+    this.lastToss = this.t;
+  }
+
+  // Colgando del tobillo: un péndulo con la cadena desde tu dedo.
+  updateChainHang(dt) {
+    const ts = this.toss;
+    const ch = this.ch;
+    const G = ts.grip;
+    const P = ts.p;
+    const v = ts.v;
+    // al levantar la mano vas recogiendo cadena: él queda colgando más o menos a esta distancia
+    const seg = (CHAIN_LEN + 4) / CHAIN_LINKS;
+    const want = clamp(G.z - 30, 12, ts.lenB0);
+    const links = Math.max(3, Math.round(want / seg));
+    ts.gi = CHAIN_LINKS - links;
+    ts.lenB = links * seg;
+    v.z -= GRAVITY * dt;
+    v.x *= 0.996;
+    v.y *= 0.996;
+    v.z *= 0.996;
+    P.x += v.x * dt;
+    P.y += v.y * dt;
+    P.z += v.z * dt;
+    // la cadena solo tira (no empuja)
+    const dx = P.x - G.x;
+    const dy = P.y - G.y;
+    const dz = P.z - G.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d > ts.lenB) {
+      const nx = dx / d;
+      const ny = dy / d;
+      const nz = dz / d;
+      P.x = G.x + nx * ts.lenB;
+      P.y = G.y + ny * ts.lenB;
+      P.z = G.z + nz * ts.lenB;
+      const out = v.x * nx + v.y * ny + v.z * nz;
+      if (out > 0) (v.x -= nx * out), (v.y -= ny * out), (v.z -= nz * out);
+    }
+    // piso y paredes: si toca el piso se arrastra con roce
+    if (P.z < 0.5) {
+      P.z = 0.5;
+      if (v.z < 0) v.z = 0;
+      v.x *= 0.85;
+      v.y *= 0.85;
+    }
+    for (const k of ["x", "y"]) if (P[k] < 4 || P[k] > 92) (P[k] = clamp(P[k], 4, 92)), (v[k] *= -0.3);
+    ch.x = P.x + 1.5;
+    ch.y = P.y - 1;
+    ch.z = P.z;
+    if (!ts.said && P.z > 20) {
+      ts.said = true;
+      this.quip(["¡eh! ¡mi pie!", "¡estoy al revés!", "¡wooo!"], true);
+    }
   }
 
   // ---------- Tomarlo, arrastrarlo y lanzarlo ----------
@@ -1214,7 +1367,9 @@ export class Scene {
     const ts = this.toss;
     const t = this.t;
     ts.squash = Math.max(0, ts.squash - dt * 6);
-    if (ts.phase === "held") {
+    if (ts.phase === "chain") {
+      this.updateChainHang(dt);
+    } else if (ts.phase === "held") {
       ts.lift = Math.min(1, ts.lift + dt * 7);
       const e = ease(ts.lift);
       // al tomarlo, queda colgando de la cabeza bajo tu dedo
@@ -1659,11 +1814,13 @@ export class Scene {
       p.z += vz - g;
     }
     const A = CHAIN_ANCHOR;
-    const E = this.ankleWorld();
+    const hang = this.toss?.phase === "chain" ? this.toss : null;
+    const E = hang ? hang.p : this.ankleWorld();
     const BK = SPOTS.bucket;
     for (let it = 0; it < 20; it++) {
       Object.assign(pts[0], { x: A.x, y: A.y, z: A.z });
-      Object.assign(pts[N], E);
+      Object.assign(pts[N], { x: E.x, y: E.y, z: E.z });
+      if (hang) Object.assign(pts[hang.gi], hang.grip);
       // cada eslabón mantiene su largo
       for (let i = 0; i < N; i++) {
         const a = pts[i];
@@ -1672,8 +1829,8 @@ export class Scene {
         const dy = b.y - a.y;
         const dz = b.z - a.z;
         const d = Math.hypot(dx, dy, dz) || 1e-6;
-        const wa = i === 0 ? 0 : 1;
-        const wb = i + 1 === N ? 0 : 1;
+        const wa = i === 0 || (hang && i === hang.gi) ? 0 : 1;
+        const wb = i + 1 === N || (hang && i + 1 === hang.gi) ? 0 : 1;
         if (!wa && !wb) continue;
         const k = (d - seg) / d / (wa + wb);
         a.x += dx * k * wa;
@@ -1686,6 +1843,7 @@ export class Scene {
       // choca con el piso, las paredes y el balde
       for (let i = 1; i < N; i++) {
         const p = pts[i];
+        if (hang && i === hang.gi) continue;
         if (p.z < 0) p.z = 0;
         p.x = clamp(p.x, 0.6, 95.5);
         p.y = clamp(p.y, 0.6, 95.5);
@@ -1894,9 +2052,32 @@ export class Scene {
     let sx = 1;
     let sy = 1;
     let pivY = 17; // centro de la panza
+    let pivX = 14;
     let at = [fx, fy - 13];
     let wide = 1;
-    if (ts.phase === "held") {
+    if (ts.phase === "chain") {
+      // cabeza abajo, colgando del tobillo, siguiendo la línea de la cadena
+      pose = "dangle";
+      frame = Math.floor(t * 3) % 2;
+      const [px, py] = proj(ts.p.x, ts.p.y, ts.p.z);
+      const [gx, gy] = proj(ts.grip.x, ts.grip.y, ts.grip.z);
+      let dx = px - gx;
+      let dy = py - gy;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) (dx = 0), (dy = 1);
+      else (dx /= len), (dy /= len);
+      // si el cuerpo no cabe hasta el piso, queda tendido en el piso
+      const room = proj(ts.p.x, ts.p.y, 0)[1] - py;
+      if (dy * 26 > room) {
+        dy = Math.max(0, room) / 26;
+        dx = (dx >= 0 ? 1 : -1) * Math.sqrt(1 - dy * dy);
+      }
+      ang = Math.atan2(dx, -dy);
+      pivX = 12.5; // su tobillo con el grillete
+      pivY = 29.5;
+      at = [px, py];
+      wide = 1 + (1 - Math.min(1, room / 26)) * 0.7;
+    } else if (ts.phase === "held") {
       pose = "dangle";
       ang = ts.ang;
       pivY = 2; // de la coronilla
@@ -1963,7 +2144,7 @@ export class Scene {
     for (let y = -2; y <= 2; y++) for (let x = -12; x <= 12; x++) if ((x / (6.5 * sh * wide)) ** 2 + (y / (2.4 * sh)) ** 2 <= 1) b.dim(shx + x, shy + y, 0.3 * sh);
 
     const sprite = buildSprite({ view, pose, frame, mood, t });
-    const map = blitX(b, sprite, at[0], at[1], 14, pivY, ang, sx, sy);
+    const map = blitX(b, sprite, at[0], at[1], pivX, pivY, ang, sx, sy);
     this.dispAng = ang;
     const [ax, ay] = map(sprite.ankle.x + 0.5, sprite.ankle.y + 0.5);
     this.ankle = { x: Math.round(ax), y: Math.round(ay) };
