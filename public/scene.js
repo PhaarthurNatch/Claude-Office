@@ -2453,11 +2453,13 @@ export class Scene {
       const [x, y] = proj(CHAIN_ANCHOR.x, CHAIN_ANCHOR.y, CHAIN_ANCHOR.z);
       const X = Math.round(x);
       const Y = Math.round(y);
-      const dark = col("#3a3e44");
-      const body = col("#8a9098");
-      const hi = col("#d4d9de");
+      // candado dorado
+      const dark = col("#7a5410");
+      const body = col("#e0ad2e");
+      const hi = col("#fff0a8");
       // arco de arriba
-      b.set(X - 1, Y - 1, hi), b.set(X - 1, Y - 2, hi), b.set(X, Y - 3, hi), b.set(X + 1, Y - 2, col("#8a8a8a")), b.set(X + 1, Y - 1, hi);
+      const arc = col("#c9cdd2"); // el arco es de acero
+      b.set(X - 1, Y - 1, arc), b.set(X - 1, Y - 2, arc), b.set(X, Y - 3, arc), b.set(X + 1, Y - 2, col("#8a8f96")), b.set(X + 1, Y - 1, arc);
       // cuerpo
       for (let dy = 0; dy <= 3; dy++) for (let dx = -2; dx <= 2; dx++) b.set(X + dx, Y + dy, Math.abs(dx) === 2 || dy === 3 ? dark : dx === -1 && dy === 0 ? hi : body);
       b.set(X, Y + 1, dark), b.set(X, Y + 2, dark); // ojo de la llave
