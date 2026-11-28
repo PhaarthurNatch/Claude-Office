@@ -371,9 +371,14 @@ export function buildSprite(o = {}) {
   U(12, 16, PAL.s), U(13, 16, PAL.S);
 
   if (arm === "strapped") {
-    // brazos abiertos, amarrados al radiador con correas negras en las muñecas
-    for (const [x, y] of [[9, 16], [8, 16], [7, 15], [6, 15], [5, 15], [4, 14]]) U(x, y, PAL.g), U(25 - x, y, PAL.G);
-    for (const x of [5, 20]) U(x, 14, PAL.k), U(x, 15, PAL.k), U(x, 16, PAL.k);
+    // brazos abiertos a lo largo del radiador (siguiendo la pared en diagonal),
+    // amarrados con correas negras en las muñecas
+    const L = [[9, 16], [8, 15], [7, 15], [6, 14], [5, 14], [4, 13], [3, 13]];
+    const R = [[16, 16], [17, 17], [18, 17], [19, 18], [20, 18], [21, 19], [22, 19]];
+    for (const [x, y] of L) U(x, y, PAL.g);
+    for (const [x, y] of R) U(x, y, PAL.G);
+    for (const [x, y] of [[4, 12], [4, 13], [4, 14], [5, 13]]) U(x, y, PAL.k);
+    for (const [x, y] of [[21, 18], [21, 19], [21, 20], [20, 19]]) U(x, y, PAL.k);
   }
   if (dangle || flail) {
     // brazos arriba (colgando) o abiertos (volando), moviéndose
@@ -676,7 +681,7 @@ const SPOTS = {
   mirror: { x: 62, y: 46, z: 0, pose: "stand", view: "front" },
   mourn: { x: 50, y: 56, z: 0, pose: "kneel", view: "front" }, // se mueve a donde quedó la cucaracha
   micro: { x: 15, y: 55, z: 0, pose: "stand", view: "back" }, // delante del microondas (adentro no se ve)
-  vr: { x: 74, y: 12, z: 0, pose: "sit", view: "front" }, // sentado contra el radiador
+  vr: { x: 75, y: 8.5, z: 0, pose: "sit", view: "front" }, // sentado en el piso con la espalda pegada al radiador
 };
 const BOWL = { x: 23, y: 37 }; // plato de perro con agua
 const PAPER = { y0: 14, y1: 42, z0: 20, z1: 40 }; // su dibujo grande pegado en la pared izquierda
@@ -1695,7 +1700,7 @@ export class Scene {
   }
 
   radiatorAt(lx, ly) {
-    const [x0, x1, y0, y1] = this.boxScreen(64, 85, 0, 5, 0, 23);
+    const [x0, x1, y0, y1] = this.boxScreen(62, 87, 0, 5, 0, 31);
     return lx > x0 && lx < x1 && ly > y0 && ly < y1;
   }
 
@@ -2100,7 +2105,9 @@ export class Scene {
 
     const items = this.furnitureItems();
     items.push({ depth: this.roach.x + this.roach.y, draw: () => this.drawRoach(b) });
-    items.push({ depth: this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
+    // buceando, su cabeza queda encima del plato (se dibuja después del plato)
+    const diving = this.ch.seat?.pose === "dive" && this.ch.sitT > 0.5 && !this.toss;
+    items.push({ depth: diving ? BOWL.x + BOWL.y + 0.5 : this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
     items.sort((a, c) => a.depth - c.depth);
     for (const it of items) it.draw(b);
 
@@ -2417,14 +2424,14 @@ export class Scene {
 
     // Radiador viejo de hierro (ahí está enganchada la cadena)
     add(40, (b) => {
-      box(b, 65, 1, 0, 2, 2, 3, iron);
-      box(b, 82, 1, 0, 2, 2, 3, iron);
-      box(b, 64, 0, 3, 21, 5, 20, {
+      box(b, 63, 1, 0, 2, 2, 3, iron);
+      box(b, 84, 1, 0, 2, 2, 3, iron);
+      box(b, 62, 0, 3, 25, 5, 28, {
         ...iron,
-        leftFn: (x, Y, z) => (x - Math.floor(x / 3) * 3 < 1 ? col("#2f3338") : z > 22 ? col("#5d6369") : col("#4a4f55")),
+        leftFn: (x, Y, z) => (x - Math.floor(x / 3) * 3 < 1 ? col("#2f3338") : z > 29 ? col("#5d6369") : col("#4a4f55")),
         topFn: (x) => (x - Math.floor(x / 3) * 3 < 1 ? col("#3b4045") : col("#666c73")),
       });
-      box(b, 84, 1, 18, 4, 2, 2, pipe);
+      box(b, 86, 1, 26, 2, 2, 2, pipe);
     });
 
     // Plato de perro rojo con agua
@@ -2652,6 +2659,14 @@ export class Scene {
       });
       mirror = ch.mirror;
     }
+    // amarrado al radiador: su sombra cae sobre el radiador detrás de él (se nota que está pegado)
+    if (atSpot && this.activity === "vr") {
+      const [rx, ry] = proj(ch.x, 5, 0);
+      for (let y = -24; y <= 0; y++) for (let x = -12; x <= 14; x++) {
+        const d = ((x - 1) / 12) ** 2 + ((y + 11) / 12) ** 2;
+        if (d <= 1) b.dim(rx + x, ry + y + x * 0.5, 0.45 * (1 - d * 0.6));
+      }
+    }
     // sombra
     const [sx, sy] = proj(ch.x, ch.y, 0);
     const sh = clamp(1 - z / 70, 0.45, 1); // más arriba, sombra más chica
@@ -2663,6 +2678,12 @@ export class Scene {
     blit(b, sprite, fx + tilt + nx, fy + ny, mirror);
     const x0 = Math.round(fx + tilt + nx) - (mirror ? sprite.w - 1 - sprite.ax : sprite.ax);
     const y0 = Math.round(fy + ny) - sprite.ay;
+    if (arm === "strapped") {
+      // correas negras desde cada muñeca hasta las aletas del radiador (hacia atrás, en diagonal)
+      for (const [cx, cy] of [[x0 + 5, y0 + 14], [x0 + 22, y0 + 20]]) {
+        for (let i = 1; i <= 4; i++) b.set(cx + i, cy - i * 0.5, col(i === 4 ? "#3a3a3a" : "#121212"));
+      }
+    }
     this.tie = { x: x0 + (mirror ? sprite.w - 1 - sprite.tie.x : sprite.tie.x), y: y0 + sprite.tie.y };
     this.head = { x: Math.round(fx), y: y0 + 2, foot: Math.round(fy) };
   }
