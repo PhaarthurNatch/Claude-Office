@@ -275,7 +275,8 @@ export function buildSprite(o = {}) {
   const { view = "front", pose = "stand", frame = 0, mood = "neutral", blink = false, mouth = 0, arm = "none", look = 0, t = 0, flip = false } = o;
   const back = view === "back";
   const walk = pose === "walk";
-  const sit = pose === "sit";
+  const perch = pose === "perch"; // sentado en algo alto (caja, balde), con los pies colgando
+  const sit = pose === "sit" || perch;
   const crouch = pose === "crouch" || pose === "kneel"; // kneel: arrodillado, inclinado hacia adelante
   const hug = pose === "hug";
   const dangle = pose === "dangle"; // colgando de tu dedo
@@ -299,14 +300,37 @@ export function buildSprite(o = {}) {
   // Piernas, flaquitas
   const sole = col("#b4cc8a"); // planta del pie (más clarita)
   const kneel = pose === "kneel";
+  const swingPh = Math.sin(t * 5);
   if (sit && back) {
     // Sentado visto por detrás (en el balde): las nalgas, más anchas que la cintura, apoyadas
-    // en el borde, y las rodillas asomando a los lados; las piernas cuelgan por delante.
+    // en el borde, y las rodillas asomando a los lados; las piernas cuelgan por delante
+    // (se balancean: las rodillas se mueven un poquito de lado a lado).
+    const sw = o.swing ? (swingPh > 0.3 ? 1 : swingPh < -0.3 ? -1 : 0) : 0;
     for (let y = 22; y <= 24; y++) for (let x = 8; x <= 17; x++) {
       if ((y === 24 && (x === 8 || x === 17)) || (x === 12 || x === 13 ? y >= 23 : false)) continue;
       P(x, y, x === 12 || x === 13 ? PAL.G : x < 12 ? PAL.g : PAL.G);
     }
-    P(6, 22, PAL.g), P(7, 22, PAL.g), P(18, 22, PAL.G), P(19, 22, PAL.G); // rodillas a los lados
+    P(6 + sw, 22, PAL.g), P(7 + sw, 22, PAL.g), P(18 + sw, 22, PAL.G), P(19 + sw, 22, PAL.G); // rodillas a los lados
+  } else if (perch) {
+    // Sentado en el borde mirándote: las piernas cuelgan y se balancean
+    // de lado a lado ("side") o hacia adelante y atrás ("fwd").
+    const sole = col("#b4cc8a");
+    if (o.swing === "fwd") {
+      // una pierna adelante (se ve cortita y con la planta del pie) y la otra atrás (larga), alternando
+      for (const [x, front, c] of [[10, swingPh > 0, PAL.g], [15, swingPh <= 0, PAL.G]]) {
+        P(x, 22, c), P(x, 23, c);
+        if (front) P(x, 24, c), P(x - 1, 25, sole), P(x, 25, sole), P(x + 1, 25, sole);
+        else for (let y = 24; y <= 27; y++) P(x, y, c), y === 27 && P(x + 1, y, c);
+      }
+    } else {
+      // las dos piernas juntas de un lado al otro
+      const off = swingPh > 0.35 ? 1 : swingPh < -0.35 ? -1 : 0;
+      for (const [x, c] of [[10, PAL.g], [15, PAL.G]]) {
+        P(x, 22, c), P(x, 23, c);
+        for (let y = 24; y <= 26; y++) P(x + off, y, c);
+        P(x + off, 27, c), P(x + off + (off >= 0 ? 1 : -1), 27, c);
+      }
+    }
   } else if (sit) {
     // Sentado en el piso mirando hacia ti: piernas abiertas hacia adelante (en V)
     // y las plantas de los pies a la vista.
@@ -765,7 +789,10 @@ const SPOTS = {
   vr: { x: 75, y: 8.5, z: 0, pose: "sit", view: "front" },
   center2: { x: 52, y: 142, z: 0, pose: "stand", view: "front" }, // en el cuarto de las escaleras
   inspect: { x: 50, y: 50, z: 0, pose: "crouch", view: "front" }, // donde tocaste el piso (se mueve)
-  corner2: { x: 88, y: 110, z: 0, pose: "hug", view: "front" }, // rincón del cuarto de las escaleras
+  corner2: { x: 88, y: 110, z: 0, pose: "hug", view: "front" },
+  crateSit: { x: 87, y: 172, z: 8, pose: "perch", view: "front" }, // arriba de la caja de las latas
+  cratePeek: { x: 82, y: 148, z: 0, pose: "stand", view: "back" }, // asomado a la caja de los trapos
+  bucketFront: { x: 41, y: 16, z: 11, pose: "perch", view: "front" }, // en su balde, mirándote // rincón del cuarto de las escaleras
   bed2: { x: 72, y: 160, z: 0, pose: "curl" }, // donde duerme si está en el cuarto de las escaleras
   stairs: { x: 28, y: 184, z: 0, pose: "sit", view: "back" }, // sentado al pie de la escalera, mirando hacia arriba
 };
@@ -866,6 +893,9 @@ const ACTIVITIES = {
   explore: { spot: "center2", label: "explorando el otro cuarto" },
   inspect: { spot: "inspect", label: "investigando un ruido" },
   corner2: { spot: "corner2", label: "en el rincón" },
+  crate_sit: { spot: "crateSit", label: "sentado en una caja balanceando los pies", swing: true },
+  peek: { spot: "cratePeek", label: "mirando dentro de las cajas", peek: true },
+  bucket_swing: { spot: "bucketFront", label: "balanceando los pies en su balde", swing: true },
   sleep2: { spot: "bed2", label: "durmiendo", sleep: true },
   vr: { spot: "vr", label: "con lentes de realidad virtual", arm: "strapped", mood: "vr", thoughts: "nature", keep: true },
 };
@@ -874,7 +904,7 @@ const ACTIVITIES = {
 function routine(hour, offDuty, lonely) {
   if (hour >= 23 || hour < 7) return [["sleep", 1]];
   if (offDuty) return [["corner", 1]];
-  const list = [["wall", 3], ["roach", 2], ["draw", 2], ["pipes", 1], ["treasures", 1], ["dust", 1], ["corner", 1], ["drink", 1.5], ["dive", 1], ["mirror", 1.5]];
+  const list = [["wall", 3], ["roach", 2], ["draw", 2], ["pipes", 1], ["treasures", 1], ["dust", 1], ["corner", 1], ["drink", 1.5], ["dive", 1], ["mirror", 1.5], ["bucket_swing", 1.5]];
   if (lonely) list.push(["corner", 5]);
   return list;
 }
@@ -1175,7 +1205,7 @@ export class Scene {
     // sin su cucaracha (si la aplastaron) no puede jugar con ella
     let options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || !this.roach?.dead);
     // las cosas del cuarto de las escaleras (de noche no: duerme en su esquina del primer cuarto)
-    const room2 = night ? [] : this.offDuty ? [["corner2", 1]] : [["stairs", 2], ["explore", 1.5], ["corner2", 0.5]];
+    const room2 = night ? [] : this.offDuty ? [["corner2", 1]] : [["stairs", 2], ["explore", 1], ["corner2", 0.5], ["crate_sit", 1.5], ["peek", 1.5]];
     // encadenado, después de un tirón no lo vuelve a intentar por un rato
     const tryRoom2 = this.free || this.t > (this.noRoom2Until || 0);
     if (roam) {
@@ -1394,6 +1424,7 @@ export class Scene {
       this.activity = this.pickActivity();
       this.activityUntil = this.activityDuration(this.activity);
       // cada noche duerme acurrucado de un lado distinto: de frente o de espaldas, cabeza a la pared o hacia adentro
+      this.swingMode = Math.random() < 0.5 ? "side" : "fwd";
       this.sleepVariant = ACTIVITIES[this.activity].sleep ? { view: Math.random() < 0.5 ? "front" : "back", side: Math.random() < 0.5 ? 1 : -1 } : null;
       this.goTo(ACTIVITIES[this.activity].spot);
     }
@@ -3319,6 +3350,7 @@ export class Scene {
         t,
         flip: ch.mirror,
         mirrorAt: Math.floor(t / 5) % 2 ? "us" : "self", // a ratos te apunta con el espejo, a ratos se mira
+        swing: seat && (act?.swing || this.activity === "wall") ? this.swingMode || "side" : null, // balancea los pies
         burn: this.burn,
         collar: !this.free,
         bruise: this.bruise,
@@ -3341,6 +3373,11 @@ export class Scene {
     let tilt = arm === "ear" ? -1 : 0;
     if (flinch) tilt += Math.floor(t * 30) % 2 ? 1 : -1; // se sacude del golpe
     let lift = 0;
+    if (atSpot && act.peek) {
+      // se pone de puntillas para asomarse a la caja, y a ratos mete la cabeza
+      lift = Math.sin(t * 2) > 0 ? 1 : 0;
+      if (Math.random() < 0.004) this.emote = { name: "bang", color: col("#ffd36b"), start: t, until: t + 1 }, this.sfx("curious");
+    }
     if (t < this.hopUntil) lift = Math.round(Math.abs(Math.sin((this.hopUntil - t) * Math.PI * 1.6)) * 6); // saltitos de alegría
     if (t < this.danceUntil) (lift = Math.round(Math.abs(Math.sin(t * 8)) * 3)), (tilt += Math.floor(t * 4) % 2 ? 1 : -1);
     if (t < this.nodUntil) lift -= Math.sin(t * 16) > 0 ? 1 : 0; // dice que sí con la cabeza
