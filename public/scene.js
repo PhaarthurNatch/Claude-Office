@@ -1310,10 +1310,6 @@ export class Scene {
       if (phase === 1 && this.mirrorPhase === 0) this.env("ting");
       this.mirrorPhase = phase;
     }
-    if (this.chainMotion > 0.6 && t > (this.nextClink || 0)) {
-      this.env("clink", Math.min(1.4, this.chainMotion));
-      this.nextClink = t + 0.25 + Math.random() * 0.25;
-    }
     if (Math.abs(this.lamp.av) > 1.2 && t > (this.nextCreak || 0)) this.env("creak"), (this.nextCreak = t + 0.7);
     // la bombilla colgando: péndulo que se va frenando
     this.lamp.av += (-16 * Math.sin(this.lamp.ang) - 0.9 * this.lamp.av) * dt;
