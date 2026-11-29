@@ -1179,7 +1179,6 @@ export class Scene {
           if (ch.frameT > 0.15) {
             ch.frameT = 0;
             ch.frame = (ch.frame + 1) % 4;
-            if (ch.frame % 2 === 0) this.env("step"); // pasitos
           }
         }
       }
