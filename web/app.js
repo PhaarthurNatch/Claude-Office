@@ -2,6 +2,7 @@
 // Cada navegador tiene su propio duende (todo se guarda en este dispositivo).
 import { Scene, makeDrawing } from "./scene.js";
 import { Voice } from "./voice.js";
+import { initCloud } from "./cloud.js";
 
 // localStorage puede fallar (modo privado, almacenamiento bloqueado): la app sigue igual sin él.
 const store = {
@@ -45,6 +46,9 @@ soundBtn.addEventListener("click", () => {
 });
 showSound();
 
+const GALLERY_KEY = "duende:gallery";
+const KINDS = ["nosotros", "familia", "cucaracha", "afuera"];
+
 // ---------- Su nombre ----------
 const NAME_KEY = "duende:name";
 const nameBtn = document.getElementById("name");
@@ -73,6 +77,7 @@ nameForm.addEventListener("submit", () => {
   goblinName = v;
   store.set(NAME_KEY, v);
   showName();
+  saveCloud();
   if (changed) scene.hopUntil = scene.t + 1.3; // le gusta su nombre: salta de alegría
 });
 nameDlg.addEventListener("cancel", (e) => {
@@ -109,6 +114,9 @@ function restore() {
   } catch {
     return;
   }
+  applyState(d);
+}
+function applyState(d) {
   if (!d || d.v !== 1) return;
   const s = scene;
   const num = (v, lo, hi, def) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def);
@@ -133,10 +141,112 @@ function restore() {
   }
 }
 restore();
-const save = () => store.set(SAVE_KEY, JSON.stringify(snapshot()));
+const save = () => {
+  store.set(SAVE_KEY, JSON.stringify(snapshot()));
+  saveCloud();
+};
 setInterval(save, 15000);
 document.addEventListener("visibilitychange", () => document.hidden && save());
 window.addEventListener("pagehide", save);
+
+// ---------- Tu cuenta de Google: el mismo duende en todos tus dispositivos ----------
+const accountBtn = document.getElementById("account");
+const accountDlg = document.getElementById("account-dialog");
+let cloud = null;
+let cloudUser = null;
+let cloudReady = false; // ya se leyó lo que había en la nube (antes no se sobreescribe)
+let lastCloud = "";
+function cloudData() {
+  return { name: goblinName, state: snapshot(), gallery: loadGallery() };
+}
+async function saveCloud(force = false) {
+  if (!cloud || !cloudUser || !cloudReady) return;
+  const data = cloudData();
+  const text = JSON.stringify(data);
+  if (!force && text === lastCloud) return;
+  lastCloud = text;
+  try {
+    await cloud.save(data);
+  } catch {
+    lastCloud = ""; // se intenta de nuevo la próxima vez
+  }
+}
+function showAccount() {
+  accountBtn.hidden = !cloud;
+  accountBtn.textContent = "";
+  if (cloudUser?.photo) {
+    const im = document.createElement("img");
+    im.src = cloudUser.photo;
+    im.alt = "";
+    im.referrerPolicy = "no-referrer";
+    accountBtn.appendChild(im);
+  } else accountBtn.textContent = cloudUser ? (cloudUser.name || "?").slice(0, 1).toUpperCase() : "👤";
+  const label = cloudUser ? `Conectado como ${cloudUser.name || "tu cuenta"}` : "Entrar con Google para guardar tu duende";
+  accountBtn.title = label;
+  accountBtn.setAttribute("aria-label", label);
+  document.getElementById("name-google").hidden = !cloud || Boolean(cloudUser);
+}
+async function onUser(u) {
+  cloudUser = u;
+  cloudReady = false;
+  showAccount();
+  if (!u) return;
+  try {
+    const d = await cloud.load();
+    if (d) {
+      // ya tenía un duende guardado: es ese
+      if (typeof d.name === "string" && d.name.trim()) {
+        goblinName = d.name.trim().slice(0, 20);
+        store.set(NAME_KEY, goblinName);
+        showName();
+        if (nameDlg.open) nameDlg.close();
+      }
+      if (Array.isArray(d.gallery)) store.set(GALLERY_KEY, JSON.stringify(d.gallery.slice(-200)));
+      if (d.state) {
+        applyState(d.state);
+        store.set(SAVE_KEY, JSON.stringify(snapshot()));
+      }
+      lastCloud = JSON.stringify(cloudData());
+      cloudReady = true;
+    } else {
+      // primera vez con esta cuenta: se sube el duende de este dispositivo
+      cloudReady = true;
+      if (!goblinName && cloudUser.name) askName(true);
+      await saveCloud(true);
+    }
+  } catch {
+    cloudReady = false;
+  }
+}
+async function signIn() {
+  if (!cloud) return;
+  try {
+    await cloud.signIn();
+  } catch {
+    alert("No se pudo entrar con Google. Intenta de nuevo.");
+  }
+}
+accountBtn.addEventListener("click", () => {
+  if (!cloudUser) return signIn();
+  document.getElementById("account-who").textContent = `Conectado como ${cloudUser.name || "tu cuenta de Google"}. Tu duende se guarda en tu cuenta.`;
+  accountDlg.showModal();
+});
+document.getElementById("account-out").addEventListener("click", async () => {
+  await saveCloud(true);
+  await cloud.signOut();
+  accountDlg.close();
+});
+document.getElementById("account-close").addEventListener("click", () => accountDlg.close());
+document.getElementById("name-google").addEventListener("click", (e) => {
+  e.preventDefault();
+  signIn();
+});
+initCloud({ onUser: (u) => onUser(u) })
+  .then((c) => {
+    cloud = c;
+    showAccount();
+  })
+  .catch(() => {});
 
 // ---------- Zoom con dos dedos (y con la rueda del mouse) ----------
 {
@@ -287,8 +397,6 @@ window.addEventListener("pagehide", save);
 }
 
 // ---------- Sus dibujos ----------
-const GALLERY_KEY = "duende:gallery";
-const KINDS = ["nosotros", "familia", "cucaracha", "afuera"];
 const galleryBtn = document.getElementById("gallery");
 const galleryDlg = document.getElementById("gallery-dialog");
 const galleryGrid = document.getElementById("gallery-grid");
@@ -308,6 +416,7 @@ function saveToGallery(kind, seed) {
   const list = loadGallery();
   list.push({ kind, seed, at: Date.now() });
   store.set(GALLERY_KEY, JSON.stringify(list.slice(-200)));
+  saveCloud();
 }
 function showDrawing(url, title) {
   galleryTitle.textContent = title;

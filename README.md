@@ -164,4 +164,7 @@ Cada persona que abre el enlace tiene su propio duende (se guarda en su navegado
 - Una sola vez: crea un proyecto en Firebase (con Hosting), genera una clave de cuenta de servicio
   y guárdala en GitHub como secreto `FIREBASE_SERVICE_ACCOUNT`; el ID del proyecto va como variable `FIREBASE_PROJECT_ID`.
 - El enlace queda en `https://<id-del-proyecto>.web.app`.
+- Entrar con Google (opcional): el duende se guarda en Firestore (`duendes/{uid}`) y es el mismo en todos tus dispositivos.
+  En la consola: registra una app web, activa Authentication → Google y crea la base de Firestore.
+  Las reglas (`firestore.rules`) se publican con el mismo workflow.
 - Para probarla en tu computador: `node scripts/build-web.mjs` y sirve la carpeta `_site/`.

@@ -23,6 +23,7 @@
     <section class="stage" aria-label="El sótano del duende">
       <button id="name" class="name-chip" type="button" title="Cambiarle el nombre"><span id="name-text">Duende</span> <span aria-hidden="true">✎</span></button>
       <button id="sound" class="sound-btn" type="button">🔊</button>
+      <button id="account" class="sound-btn account-btn" type="button" hidden>👤</button>
       <button id="gallery" class="sound-btn gallery-btn" type="button" aria-label="Galería de sus dibujos" title="Galería de sus dibujos">🖼️</button>
       <div id="doing" class="doing-tag" aria-hidden="true"></div>
       <canvas id="scene"></canvas>
@@ -38,7 +39,15 @@
       <p id="name-help">Un duende vive en este sótano. ¿Cómo se va a llamar el tuyo?</p>
       <input id="name-input" type="text" maxlength="20" autocomplete="off" placeholder="Su nombre" required />
       <button type="submit">Listo</button>
+      <button id="name-google" class="google-btn" type="button" hidden>Entrar con Google<br /><small>(para tener tu duende en todos tus dispositivos)</small></button>
     </form>
+  </dialog>
+
+  <dialog id="account-dialog" class="login">
+    <h1>Tu cuenta</h1>
+    <p id="account-who"></p>
+    <button id="account-out" type="button">Cerrar sesión</button>
+    <button id="account-close" class="google-btn" type="button">Volver</button>
   </dialog>
 
   <dialog id="gallery-dialog" class="gallery">

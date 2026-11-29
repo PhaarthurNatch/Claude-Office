@@ -51,3 +51,9 @@
 
 .login p { margin-bottom: 12px; }
 .gift-note { margin: 0; padding: 12px 12px 0; color: var(--muted); font: 14px var(--pixel); text-align: center; }
+
+/* Cuenta de Google */
+.account-btn { right: calc(max(10px, var(--safe-right)) + 88px); padding: 0; overflow: hidden; font: 700 15px var(--pixel); color: var(--ink); }
+.account-btn img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.login .google-btn { background: #22344a; font-weight: 600; font-size: 14px; line-height: 1.3; }
+.login .google-btn small { color: var(--muted); font-size: 11px; font-weight: 400; }
