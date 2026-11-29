@@ -764,6 +764,8 @@ const SPOTS = {
   vr: { x: 75, y: 8.5, z: 0, pose: "sit", view: "front" },
   center2: { x: 52, y: 142, z: 0, pose: "stand", view: "front" }, // en el cuarto de las escaleras
   inspect: { x: 50, y: 50, z: 0, pose: "crouch", view: "front" }, // donde tocaste el piso (se mueve)
+  corner2: { x: 88, y: 104, z: 0, pose: "hug", view: "front" }, // rincón del cuarto de las escaleras
+  bed2: { x: 72, y: 160, z: 0, pose: "curl" }, // donde duerme si está en el cuarto de las escaleras
   stairs: { x: 28, y: 184, z: 0, pose: "sit", view: "back" }, // sentado al pie de la escalera, mirando hacia arriba
 };
 const BOWL = { x: 23, y: 37 }; // plato de perro con agua
@@ -861,6 +863,8 @@ const ACTIVITIES = {
   stairs: { spot: "stairs", label: "mirando las escaleras", thoughts: "nature" },
   explore: { spot: "center2", label: "explorando el otro cuarto" },
   inspect: { spot: "inspect", label: "investigando un ruido" },
+  corner2: { spot: "corner2", label: "en el rincón" },
+  sleep2: { spot: "bed2", label: "durmiendo", sleep: true },
   vr: { spot: "vr", label: "con lentes de realidad virtual", arm: "strapped", mood: "vr", thoughts: "nature", keep: true },
 };
 
@@ -1024,9 +1028,11 @@ export class Scene {
         this.moodUntil = t + 3;
         break;
       case "hide":
-        this.doActivity("corner");
+        this.doActivity(roomOf(this.ch) === 2 ? "corner2" : "corner");
         break;
       case "sleep":
+        this.doActivity(roomOf(this.ch) === 2 ? "sleep2" : "sleep");
+        break;
       case "drink":
       case "mirror":
       case "roach":
@@ -1053,7 +1059,7 @@ export class Scene {
 
   // Le pediste un dibujo: va a su papel, dibuja un rato y te lo trae.
   drawGift(onDone) {
-    if (this.toss || ACTIVITIES[this.activity]?.keep) return setTimeout(onDone, 600);
+    if (this.toss || ACTIVITIES[this.activity]?.keep || !this.canReach("drawing")) return setTimeout(onDone, 600);
     this.gift = { phase: "go", onDone, until: 0 };
     this.mode = "life";
     this.thinking = false;
@@ -1156,16 +1162,18 @@ export class Scene {
     return s;
   }
 
-  pickActivity() {
+  // Qué hacer ahora: solo cosas del cuarto donde está (room: elegir para otro cuarto, al cambiarse).
+  pickActivity(room = this.ch ? roomOf(this.ch) : 1) {
     const lonely = this.t - this.lastInteraction > 15 * 60;
     // sin su cucaracha (si la aplastaron) no puede jugar con ella
     let options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || !this.roach?.dead);
-    // libre y con la puerta abierta, también va al cuarto de las escaleras
-    if (this.free && this.doorOpen) options.push(["stairs", 2], ["explore", 1.5]);
-    // encadenado, igual a veces intenta salir por la puerta abierta (la cadena no lo deja)
-    else if (this.doorOpen && roomOf(this.ch || { y: 0 }) === 1 && this.t > (this.noRoom2Until || 0)) options.push(["explore", 1.2]);
-    options = options.filter(([a]) => this.canReach(ACTIVITIES[a].spot));
-    if (!options.length) options = [[this.ch && roomOf(this.ch) === 2 ? "explore" : "corner", 1]];
+    if (room === 2) {
+      // en el cuarto de las escaleras duerme y se esconde en su propio rincón
+      options = options.map(([a, w]) => [a === "sleep" ? "sleep2" : a === "corner" ? "corner2" : a, w]);
+      if (!options.some(([a]) => a === "sleep2") && !this.offDuty) options.push(["stairs", 2], ["explore", 1.5]);
+    }
+    options = options.filter(([a]) => roomOf(SPOTS[ACTIVITIES[a].spot]) === room);
+    if (!options.length) options = [[room === 2 ? "explore" : "corner", 1]];
     const pool = options.length > 1 ? options.filter(([a]) => a !== this.activity) : options;
     let r = Math.random() * pool.reduce((sum, [, w]) => sum + w, 0);
     for (const [name, w] of pool) if ((r -= w) <= 0) return name;
@@ -1178,7 +1186,7 @@ export class Scene {
     if (name === "vr") return t + 150;
     if (name === "mourn") return t + 50;
     if (name === "inspect") return t + 6;
-    return t + (ACTIVITIES[name].sleep || name === "corner" ? 90 : 25 + Math.random() * 45);
+    return t + (ACTIVITIES[name].sleep || name === "corner" || name === "corner2" ? 90 : 25 + Math.random() * 45);
   }
 
   // Modo código: se tira al piso a "trabajar" con sus crayones mientras Claude Code trabaja.
@@ -1368,7 +1376,7 @@ export class Scene {
       this.activity = this.pickActivity();
       this.activityUntil = this.activityDuration(this.activity);
       // cada noche duerme acurrucado de un lado distinto: de frente o de espaldas, cabeza a la pared o hacia adentro
-      this.sleepVariant = this.activity === "sleep" ? { view: Math.random() < 0.5 ? "front" : "back", side: Math.random() < 0.5 ? 1 : -1 } : null;
+      this.sleepVariant = ACTIVITIES[this.activity].sleep ? { view: Math.random() < 0.5 ? "front" : "back", side: Math.random() < 0.5 ? 1 : -1 } : null;
       this.goTo(ACTIVITIES[this.activity].spot);
     }
     const speaking = this.speech.shown < this.speech.full.length;
@@ -1427,11 +1435,11 @@ export class Scene {
       const [bx, by] = proj(BOWL.x, BOWL.y, 2);
       this.spawn("bubble", bx + (Math.random() - 0.5) * 6, by);
     }
-    if (doing === "sleep" && Math.random() < dt * 0.08) this.sfx("snore");
+    if (ACTIVITIES[doing]?.sleep && Math.random() < dt * 0.08) this.sfx("snore");
     if (doing === "drink" && Math.random() < dt * 0.25) this.sfx("lap");
     if (doing === "dive" && Math.random() < dt * 0.2) this.sfx("blub");
     if (doing === "mourn" && Math.random() < dt * 0.25) this.sfx("sob");
-    if (doing === "sleep" && Math.random() < dt * 0.6) this.spawn("z", (this.zAt || this.head).x - 2, (this.zAt || this.head).y);
+    if (ACTIVITIES[doing]?.sleep && Math.random() < dt * 0.6) this.spawn("z", (this.zAt || this.head).x - 2, (this.zAt || this.head).y);
     if (doing === "pipes" && Math.random() < dt * 1.2) {
       const [px, py] = proj(1.5, 76, 30 + Math.random() * 20);
       this.spawn("sound", px + 2, py);
@@ -1478,7 +1486,7 @@ export class Scene {
     if (!inMicro && this.burn > 0.2 && this.head.x > -100 && Math.random() < dt * this.burn * 2.5) {
       this.spawn("smoke", this.head.x + (Math.random() - 0.5) * 12, this.head.y);
     }
-    if (!inMicro && this.burn > 0.4 && doing !== "sleep" && Math.random() < dt * 0.15) this.sfx("cough");
+    if (!inMicro && this.burn > 0.4 && !ACTIVITIES[doing]?.sleep && Math.random() < dt * 0.15) this.sfx("cough");
     // sonidos del sótano
     if (t > (this.nextPipe ?? 30)) {
       // los tubos suenan de vez en cuando… y gotean justo cuando suenan
@@ -1596,8 +1604,8 @@ export class Scene {
     if (!short && Math.random() < 0.35 + f * 0.4) steps.push({ from: at, to: at + 0.3 + Math.random() * 0.3, level: 0 }), (at += 0.7);
     this.flicker = { steps, end: at };
     // si está despierto, mira la bombilla con curiosidad
-    if (doing !== "sleep" && !this.toss && Math.random() < 0.25) this.sfx("curious");
-    if (doing !== "sleep" && !this.toss && Math.random() < 0.6 - f * 0.4) this.emote = { name: "q", color: col("#ffd36b"), start: t + 0.3, until: t + 1.8 };
+    if (!ACTIVITIES[doing]?.sleep && !this.toss && Math.random() < 0.25) this.sfx("curious");
+    if (!ACTIVITIES[doing]?.sleep && !this.toss && Math.random() < 0.6 - f * 0.4) this.emote = { name: "q", color: col("#ffd36b"), start: t + 0.3, until: t + 1.8 };
   }
 
   // Qué tan prendida está la bombilla ahora (1 = normal, 0 = apagada).
@@ -1624,7 +1632,7 @@ export class Scene {
     const be = this.bee;
     const ch = this.ch;
     const hidden = ACTIVITIES[this.activity]?.hidden && ch.spot === this.activity;
-    const canSting = !this.toss && !hidden && doing !== "sleep" && this.head.x > -100 && roomOf(ch) === 1;
+    const canSting = !this.toss && !hidden && !ACTIVITIES[doing]?.sleep && this.head.x > -100 && roomOf(ch) === 1;
     if (be.mode === "wander" && t > be.nextSting && canSting) be.mode = "attack";
     if (be.mode === "attack" && !canSting) (be.mode = "wander"), (be.nextSting = t + 30);
     if (be.mode === "attack") {
@@ -2346,7 +2354,8 @@ export class Scene {
     if (this.moodUntil !== Infinity) (this.mood = "sad"), (this.moodUntil = t + 6);
     this.noRoom2Until = t + 150; // por un rato no vuelve a intentarlo
     if (this.mode === "life") {
-      this.activity = this.pickActivity();
+      // se rinde y vuelve a sus cosas de su cuarto (la cadena está enganchada allá)
+      this.activity = this.pickActivity(1);
       this.activityUntil = this.activityDuration(this.activity);
     }
     navigator.vibrate?.(20);
@@ -2453,8 +2462,8 @@ export class Scene {
       this.hits = [];
       this.mode = "life";
       this.thinking = false;
-      this.activity = "corner";
-      this.goTo("corner");
+      this.activity = roomOf(this.ch) === 2 ? "corner2" : "corner";
+      this.goTo(ACTIVITIES[this.activity].spot);
       this.quip("sad", true);
     } else if (!busy) {
       this.quip("hurt", true);
@@ -2482,7 +2491,7 @@ export class Scene {
       this.nextPetHeart = t + 0.3;
     }
     // Si estaba en el rincón triste, el cariño lo anima a salir (salvo que no quede energía).
-    if (this.petAcc > 400 && this.mode === "life" && this.activity === "corner" && !this.offDuty) {
+    if (this.petAcc > 400 && this.mode === "life" && (this.activity === "corner" || this.activity === "corner2") && !this.offDuty) {
       this.petAcc = 0;
       this.activityUntil = 0;
     }
@@ -3133,7 +3142,7 @@ export class Scene {
     const flinch = t < this.flinchUntil;
     const petting = t < this.pettingUntil;
     const atSpot = Boolean(act && act.spot === ch.spot);
-    let face = asleep || act?.spot === "corner" ? "sad" : atSpot && act.mood ? act.mood : mood;
+    let face = asleep || act?.spot === "corner" || act?.spot === "corner2" ? "sad" : atSpot && act.mood ? act.mood : mood;
     if (petting) face = "happy";
     if (flinch) face = "hurt";
     this.thinkAt = null;
@@ -3498,14 +3507,18 @@ export class Scene {
     this.env("clunk", 0.7);
     this.env("creak", 1.5);
     const ch = this.ch;
-    if (this.doorOpen && this.free && this.mode === "life" && !this.toss && !ACTIVITIES[this.activity]?.keep && roomOf(ch) === 1 && Math.random() < 0.7) {
-      // ¡una puerta abierta! va a ver
+    if (this.doorOpen && !this.toss && !ACTIVITIES[this.activity]?.keep && this.mode !== "work" && !this.gift) {
+      // ¡la puerta se abrió! deja lo que hacía y se va al otro cuarto, a hacer las cosas de allá
+      // (encadenado lo intenta, pero la cadena lo frena en la puerta)
       this.emote = { name: "bang", color: col("#ffd36b"), start: this.t, until: this.t + 1.2 };
       this.quip("surprise", true);
-      this.activity = "explore";
-      this.activityUntil = this.activityDuration("explore");
+      const other = roomOf(ch) === 1 ? 2 : 1;
+      this.mode = "life";
+      this.thinking = false;
+      this.activity = this.pickActivity(other);
+      this.activityUntil = this.activityDuration(this.activity);
       ch.spot = null;
-      this.goTo("center2");
+      this.goTo(ACTIVITIES[this.activity].spot);
     } else if (!this.doorOpen && !this.toss) {
       // si justo estaba pasando por la puerta, queda del lado donde iba
       if (Math.abs(ch.x - 50) < 8 && Math.abs(ch.y - 96) < 8) ch.y = ch.y > 96 ? 101 : 91;
