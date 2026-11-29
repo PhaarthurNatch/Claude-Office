@@ -47,6 +47,7 @@ const form = document.getElementById("form");
 const input = document.getElementById("input");
 const sendBtn = document.getElementById("send");
 const statusEl = document.getElementById("status");
+const doingEl = document.getElementById("doing");
 const resetBtn = document.getElementById("reset");
 const loginDialog = document.getElementById("login");
 const loginForm = document.getElementById("login-form");
@@ -56,6 +57,17 @@ const loginError = document.getElementById("login-error");
 const HISTORY_KEY = "claude-office:history";
 const PASSWORD_KEY = "claude-office:password";
 const MOOD_TAG = /^\s*\[mood:\s*(\w+)\s*\]\s*/i;
+// Lo que hace con el cuerpo (no lo escribe): [act:jump], [act:draw]…
+const ACT_TAG = /\[act:\s*([\w-]+)\s*\]/gi;
+// Lo que se muestra en el chat: solo sus ruiditos (sin etiquetas ni gestos escritos entre paréntesis)
+const cleanReply = (raw) =>
+  raw
+    .replace(MOOD_TAG, "")
+    .replace(ACT_TAG, "")
+    .replace(/\[[^\]]*$/, "")
+    .replace(/\s*\([^)]*\)?/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trimStart();
 
 // localStorage puede fallar (modo privado, almacenamiento bloqueado): la app sigue igual sin él.
 const store = {
@@ -116,6 +128,7 @@ fetch("/api/status")
 function renderStatus() {
   if (!serverMode) return;
   const label = scene.statusLabel();
+  doingEl.textContent = label; // también arriba de la escena
   statusEl.textContent = serverMode === "offline" ? "sin conexión con el servidor" : serverMode === "demo" ? `modo demo · ${label}` : label;
   statusEl.className = `status ${serverMode === "online" ? "online" : "demo"}`;
 }
@@ -169,7 +182,7 @@ function restoreHistory() {
     history = saved.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string");
     // Debe alternar y terminar en respuesta de Claude para poder seguir conversando.
     while (history.length && history[history.length - 1].role !== "assistant") history.pop();
-    for (const m of history) addMsg(m.role, m.content.replace(MOOD_TAG, ""));
+    for (const m of history) addMsg(m.role, m.role === "assistant" ? cleanReply(m.content) : m.content);
   } catch {
     history = [];
   }
@@ -688,7 +701,7 @@ async function codeRun(text, recover = null, images = []) {
 function restReply(text) {
   addMsg("user", text);
   const until = limitedUntil ? new Date(limitedUntil * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : null;
-  const reply = `Uuu… (se apagó la luz; se queda en su rincón abrazando sus rodillas${until ? ` hasta las ${until}` : ""})`;
+  const reply = `Uuu…${until ? ` 💤 ${until}` : ""}`;
   addMsg("assistant", reply);
   scene.setMood("sad");
   scene.say(reply);
@@ -709,6 +722,7 @@ async function runChat({ text, jobId = null, images = [] }) {
   let raw = "";
   let shownLen = 0;
   let moodParsed = false;
+  const acts = [];
   let failure = null;
   let finished = false;
 
@@ -725,7 +739,15 @@ async function runChat({ text, jobId = null, images = [] }) {
         moodParsed = true;
       }
     }
-    const visible = raw.replace(MOOD_TAG, "");
+    // lo que hace con el cuerpo, apenas llega cada etiqueta
+    for (const m of raw.matchAll(ACT_TAG)) {
+      const a = m[1].toLowerCase();
+      if (acts.length < [...raw.matchAll(ACT_TAG)].length && !acts.includes(a)) {
+        acts.push(a);
+        if (a !== "draw") scene.perform(a);
+      }
+    }
+    const visible = cleanReply(raw);
     const delta = visible.slice(shownLen);
     if (!delta) return;
     shownLen = visible.length;
@@ -786,8 +808,8 @@ async function runChat({ text, jobId = null, images = [] }) {
   store.remove(PENDING_KEY);
 
   bubble.classList.remove("pending");
-  const visible = raw.replace(MOOD_TAG, "").trim();
-  if (!visible) {
+  const visible = cleanReply(raw).trim();
+  if (!visible && !acts.length) {
     // Quitamos el turno fallido para que el historial siga alternando usuario/asistente.
     bubble.remove();
     history.pop();
@@ -802,7 +824,7 @@ async function runChat({ text, jobId = null, images = [] }) {
       scene.fail();
     } else {
       scene.endSpeech();
-      maybeGiftDrawing(text);
+      maybeGiftDrawing(text, acts.includes("draw"));
     }
   }
 
@@ -962,10 +984,10 @@ const DRAW_ASK = /dib[uú]j|p[ií]ntame|crayon/i;
 const KIND_WORDS = /gracias|te quiero|lind[oa]|bonit[oa]|amig[oa]|abrazo|cariño|precios[oa]|tiern[oa]|feliz|genial|♥|❤/i;
 const KIND_KEY = "claude-office:kind";
 const CAPTIONS = {
-  nosotros: "¡Mmh! (te pasa un dibujo: tú y él de la mano, abajo del sol)",
-  familia: "Jiji… (te muestra su familia imaginaria; el de orejas grandes es él)",
-  cucaracha: "¡Iih! (te enseña un retrato de su cucaracha, con corazones)",
-  afuera: "¿Hm? (te muestra cómo se imagina afuera: un árbol, nubes y pajaritos)",
+  nosotros: "¡Mmh!",
+  familia: "Jiji…",
+  cucaracha: "¡Iih!",
+  afuera: "¿Hm?",
 };
 
 function drawingFor(text) {
@@ -977,8 +999,8 @@ function drawingFor(text) {
   return kinds[Math.floor(Math.random() * kinds.length)];
 }
 
-function maybeGiftDrawing(text) {
-  let gift = DRAW_ASK.test(text);
+function maybeGiftDrawing(text, asked = false) {
+  let gift = asked || DRAW_ASK.test(text);
   if (!gift && KIND_WORDS.test(text)) {
     const n = (Number(store.get(KIND_KEY)) || 0) + 1;
     store.set(KIND_KEY, String(n));
@@ -986,13 +1008,11 @@ function maybeGiftDrawing(text) {
   }
   if (!gift) return;
   const kind = drawingFor(text);
-  setTimeout(() => {
-    const caption = CAPTIONS[kind];
-    const el = addMsg("assistant", caption);
+  // va a su papel, lo dibuja de verdad y te lo trae; ahí aparece en el chat
+  scene.drawGift(() => {
+    const el = addMsg("assistant", CAPTIONS[kind]);
     addPics(el, [makeDrawing(kind)]);
-    scene.setMood("happy");
-    scene.speak(caption);
-  }, 2500);
+  });
 }
 
 resumePending();

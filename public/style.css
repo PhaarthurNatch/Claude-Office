@@ -477,3 +477,29 @@ html, body {
   font-size: 16px;
   cursor: pointer;
 }
+
+/* Lo que está haciendo, arriba al medio de la escena */
+.doing-tag {
+  position: absolute;
+  top: max(12px, var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  max-width: calc(100% - 330px);
+  min-width: 0;
+  padding: 4px 9px;
+  border: 2px solid #0b1217;
+  border-radius: 4px;
+  background: rgba(22, 35, 45, 0.88);
+  color: var(--ink);
+  font: 12px var(--pixel);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.doing-tag:empty { display: none; }
+@media (max-width: 600px) {
+  /* en el celular va arriba, justo debajo del contador para no taparse con él */
+  .doing-tag { top: calc(max(10px, var(--safe-top)) + 58px); max-width: calc(100% - 24px); }
+}

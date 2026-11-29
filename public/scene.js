@@ -864,6 +864,12 @@ export class Scene {
     this.lastNewRoach = -1e9;
     this.pendingMourn = 0;
     this.free = false; // si le abriste el candado: sin collar ni cadena
+    this.gift = null; // va a dibujarte algo y te lo trae
+    this.pendingAct = null; // un gesto que hace cuando llega a tu lado
+    this.hopUntil = 0;
+    this.danceUntil = 0;
+    this.nodUntil = 0;
+    this.shakeUntil = 0;
     this.burn = 0; // qué tan tiznado está (0 a 1): sube en el microondas y se le pasa de a poco
     this.sleepVariant = null;
     // La bombilla parpadea de vez en cuando (cada medio minuto a un par de minutos).
@@ -955,6 +961,97 @@ export class Scene {
     this.lastInteraction = this.t;
   }
 
+  // Hace con el cuerpo lo que quiere decir (no lo escribe): saludar, saltar, bailar, sí, no…
+  perform(act) {
+    const t = this.t;
+    switch (act) {
+      case "wave":
+      case "jump":
+      case "dance":
+        // primero se acerca a ti y ahí lo hace
+        if (this.gift || this.toss) return;
+        this.attend();
+        this.pendingAct = act;
+        break;
+      case "nod":
+        this.nodUntil = t + 1.4;
+        break;
+      case "shake":
+        this.shakeUntil = t + 1.4;
+        break;
+      case "think":
+        this.setMood("thinking");
+        this.moodUntil = t + 3;
+        break;
+      case "hide":
+        this.doActivity("corner");
+        break;
+      case "sleep":
+      case "drink":
+      case "mirror":
+      case "roach":
+        this.doActivity(act);
+        break;
+      case "window":
+        this.doActivity("wall");
+        break;
+      default: // "draw" lo maneja la app (va a dibujar y te lo trae)
+    }
+  }
+
+  doActivity(name) {
+    if (this.toss || this.gift || ACTIVITIES[this.activity]?.keep) return;
+    if (name === "roach" && this.roach.dead) return;
+    this.mode = "life";
+    this.thinking = false;
+    this.activity = name;
+    this.activityUntil = this.activityDuration(name);
+    this.ch.spot = null;
+    this.goTo(ACTIVITIES[name].spot);
+    this.lastInteraction = this.t;
+  }
+
+  // Le pediste un dibujo: va a su papel, dibuja un rato y te lo trae.
+  drawGift(onDone) {
+    if (this.toss || ACTIVITIES[this.activity]?.keep) return setTimeout(onDone, 600);
+    this.gift = { phase: "go", onDone, until: 0 };
+    this.mode = "life";
+    this.thinking = false;
+    this.activity = "draw";
+    this.activityUntil = Infinity;
+    this.ch.spot = null;
+    this.goTo("drawing");
+    this.lastInteraction = this.t;
+  }
+
+  updateGift() {
+    const g = this.gift;
+    const ch = this.ch;
+    const t = this.t;
+    if (!g || this.toss) return;
+    if (g.phase === "go" && ch.spot === "drawing" && ch.arrived && ch.seat && ch.sitT > 0.9) {
+      g.phase = "drawing";
+      g.until = t + 6;
+    } else if (g.phase === "drawing" && t > g.until) {
+      // termina y te lo lleva
+      g.phase = "deliver";
+      this.mode = "attend";
+      this.goTo("center");
+    } else if (g.phase === "deliver" && ch.spot === "center" && ch.arrived) {
+      this.gift = null;
+      this.lastInteraction = t;
+      if (this.moodUntil !== Infinity) (this.mood = "happy"), (this.moodUntil = t + 5);
+      this.wavingUntil = t + 1.6;
+      for (let i = 0; i < 3; i++) this.spawn("heart", this.head.x + (Math.random() - 0.5) * 14, this.head.y - 4);
+      this.quip("happy", true);
+      g.onDone();
+    } else if (this.mode === "work") {
+      // si se pone a trabajar en tu proyecto, igual te lo da
+      this.gift = null;
+      g.onDone();
+    }
+  }
+
   // Cerraste el chat: deja de atenderte y vuelve a sus cosas
   // (si estaba respondiendo, termina de hablar primero; si trabaja en tu proyecto, sigue).
   setChatOpen(open) {
@@ -989,6 +1086,9 @@ export class Scene {
       if (ph === "down") return FALLS[this.toss.kind].label;
       return { held: "en tu mano", chain: "colgando de la cadena", air: "volando", soft: "aterrizando" }[ph] || "levantándose";
     }
+    if (this.gift) return this.gift.phase === "deliver" ? "trayéndote su dibujo" : "dibujando algo para ti";
+    if (this.t < this.danceUntil) return "bailando";
+    if (this.t < this.hopUntil) return "saltando de alegría";
     if (this.t < this.pettingUntil + 1.5) return "recibiendo cariño";
     if (this.t < this.hurtUntil) return "le dolió";
     if (this.mode === "work") return "trabajando en tu proyecto";
@@ -1103,6 +1203,7 @@ export class Scene {
   attend() {
     // adentro del microondas o amarrado con los lentes, te habla desde ahí
     if (this.mode === "life" && ACTIVITIES[this.activity]?.keep) return;
+    if (this.gift && this.gift.phase !== "deliver") return; // está dibujando para ti
     if (this.mode === "life" && ACTIVITIES[this.activity]?.sleep) {
       this.emote = { name: "bang", color: col("#ffd36b"), start: this.t, until: this.t + 1.2 };
       this.sfx("surprise");
@@ -1201,7 +1302,7 @@ export class Scene {
       this.goTo(ACTIVITIES[this.activity].spot);
     }
     const speaking = this.speech.shown < this.speech.full.length;
-    if (this.mode === "attend" && !this.thinking && !speaking && this.speech.done && (!this.chatOpen || t - this.lastInteraction > 30)) {
+    if (this.mode === "attend" && !this.gift && !this.thinking && !speaking && this.speech.done && (!this.chatOpen || t - this.lastInteraction > 30)) {
       this.mode = "life";
       this.activityUntil = 0;
       this.mood = "neutral";
@@ -1277,6 +1378,15 @@ export class Scene {
 
     this.updateRoach(dt, doing);
     this.updateBee(dt, doing);
+    this.updateGift();
+    // el gesto que te quería hacer, cuando ya llegó a tu lado
+    if (this.pendingAct && this.mode === "attend" && ch.arrived && !this.toss) {
+      const a = this.pendingAct;
+      this.pendingAct = null;
+      if (a === "wave") this.wavingUntil = t + 2;
+      if (a === "jump") (this.hopUntil = t + 1.3), this.env("whoosh", 0.3);
+      if (a === "dance") this.danceUntil = t + 3.5;
+    }
     const inMicro = this.activity === "micro" && ch.spot === "micro" && this.mode === "life";
     this.burn = inMicro ? Math.min(1, this.burn + dt / 45) : Math.max(0, this.burn - dt / 120);
     const cooking = inMicro && this.burn < 1;
@@ -2787,6 +2897,7 @@ export class Scene {
     const act = this.mode === "life" && ch.arrived && !toss ? ACTIVITIES[this.activity] : null;
     let arm = "none";
     if (act?.arm && act.spot === ch.spot) arm = act.arm;
+    else if (t < this.danceUntil && !seat) arm = Math.floor(t * 4) % 2 ? "wave" : "reach"; // bailando
     else if (!seat && ch.arrived && this.mode === "attend") {
       if (t < this.wavingUntil) arm = "wave";
       else if (mood === "thinking") arm = "chin";
@@ -2898,10 +3009,15 @@ export class Scene {
     // un poquito de cabeza ladeada al escuchar los tubos
     let tilt = arm === "ear" ? -1 : 0;
     if (flinch) tilt += Math.floor(t * 30) % 2 ? 1 : -1; // se sacude del golpe
+    let lift = 0;
+    if (t < this.hopUntil) lift = Math.round(Math.abs(Math.sin((this.hopUntil - t) * Math.PI * 1.6)) * 6); // saltitos de alegría
+    if (t < this.danceUntil) (lift = Math.round(Math.abs(Math.sin(t * 8)) * 3)), (tilt += Math.floor(t * 4) % 2 ? 1 : -1);
+    if (t < this.nodUntil) lift -= Math.sin(t * 16) > 0 ? 1 : 0; // dice que sí con la cabeza
+    if (t < this.shakeUntil) tilt += Math.sin(t * 22) > 0 ? 1 : -1; // dice que no
     else if (petting) tilt += Math.round(Math.sin(t * 6)); // se acurruca en tu mano
-    blit(b, sprite, fx + tilt + nx, fy + ny, mirror);
+    blit(b, sprite, fx + tilt + nx, fy + ny - lift, mirror);
     const x0 = Math.round(fx + tilt + nx) - (mirror ? sprite.w - 1 - sprite.ax : sprite.ax);
-    const y0 = Math.round(fy + ny) - sprite.ay;
+    const y0 = Math.round(fy + ny - lift) - sprite.ay;
     if (atSpot && act.mood === "cry" && Math.random() < 0.15) {
       // las lágrimas salen justo debajo de sus ojos
       const sp2 = SPOTS[this.activity];
