@@ -1180,7 +1180,12 @@ export class Scene {
       // puerta abierta: anda libre por los dos cuartos
       if (tryRoom2) options = options.concat(room2);
     } else if (room === 2) {
-      // puerta cerrada y él en el cuarto de las escaleras: solo lo de ahí (si es de noche, duerme ahí)
+      // puerta cerrada y él en el cuarto de las escaleras: solo lo de ahí.
+      // Si es de noche y no puede ir a su esquina, se duerme en el suelo donde está.
+      if (night && this.ch) {
+        SPOTS.bed2.x = clamp(this.ch.x, 8, 88);
+        SPOTS.bed2.y = clamp(this.ch.y, 104, 184);
+      }
       options = night ? [["sleep2", 1]] : room2;
     }
     options = options.filter(([a]) => roam || roomOf(SPOTS[ACTIVITIES[a].spot]) === room);
