@@ -864,6 +864,7 @@ export class Scene {
     this.lastNewRoach = -1e9;
     this.pendingMourn = 0;
     this.free = false; // si le abriste el candado: sin collar ni cadena
+    this.endGrip = null; // la punta con el collar abierto, cuando la llevas con el dedo
     this.gift = null; // va a dibujarte algo y te lo trae
     this.pendingAct = null; // un gesto que hace cuando llega a tu lado
     this.hopUntil = 0;
@@ -1686,7 +1687,7 @@ export class Scene {
   // ¿Este dedo está tocando algo de la escena? (para que el zoom no mueva la vista mientras tanto)
   ownsPointer(id) {
     const p = this.touches.get(id);
-    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.grabbed));
+    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.grabbed));
   }
 
   listenTouches(canvas) {
@@ -1698,9 +1699,10 @@ export class Scene {
       const padlock = this.padlockAt(cx, cy);
       const lamp = !padlock && this.lampAt(cx, cy);
       const micro = !lamp && this.activity === "micro" && this.ch.spot === "micro" && this.microAt(...this.toLow(cx, cy));
-      const on = !lamp && !micro && this.hitTest(cx, cy);
+      const collarEnd = !padlock && !lamp && !micro && this.collarAt(cx, cy);
+      const on = !lamp && !micro && !collarEnd && this.hitTest(cx, cy);
       const roach = !lamp && !micro && !on && this.roachAt(cx, cy);
-      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock, lamp, micro, roach, padlock, multi, grabbed: false };
+      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock, lamp, micro, roach, padlock, collarEnd, multi, grabbed: false };
       this.touches.set(e.pointerId, p);
       if (multi) {
         // dos dedos = zoom: si lo tenías tomado, lo suelta
@@ -1710,6 +1712,8 @@ export class Scene {
           if (q.grabbed) (q.grabbed = false), this.release(true);
           if (q.chain) (q.chain = false), this.releaseChain();
         }
+      } else if (p.collarEnd) {
+        this.dragCollar(cx, cy, true);
       } else if (p.lamp || p.micro || p.roach || p.padlock) {
         // se resuelve al levantar el dedo
       } else if (!p.on && this.canGrabChain()) {
@@ -1733,6 +1737,7 @@ export class Scene {
       p.y = e.clientY;
       if (p.grabbed) return this.drag(e.clientX, e.clientY);
       if (p.chain) return this.dragChain(e.clientX, e.clientY);
+      if (p.collarEnd) return this.dragCollar(e.clientX, e.clientY);
       if (!p.moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 6) (p.moved = true), clearTimeout(p.timer);
       if (p.moved && p.on && this.hitTest(e.clientX, e.clientY, 4)) this.pet(d, e.clientX - (p.px ?? e.clientX), e.clientY - (p.py ?? e.clientY));
       p.px = e.clientX;
@@ -1745,6 +1750,7 @@ export class Scene {
       clearTimeout(p.timer);
       if (p.grabbed) return this.release(e.type !== "pointerup");
       if (p.chain) return this.releaseChain();
+      if (p.collarEnd) return (this.endGrip = null);
       const quick = e.type === "pointerup" && !p.moved && !p.multi && performance.now() - p.t0 < 350;
       if (quick && p.padlock) return this.unlock();
       if (quick && p.lamp) return this.touchLamp(e.clientX, e.clientY);
@@ -2120,12 +2126,6 @@ export class Scene {
       ts.pvx = ts.vfx;
       let torque = -(600 / HANG) * Math.sin(ts.ang) - 3.2 * ts.av + (acc / HANG) * 0.9;
       ts.taut = taut;
-      // mientras lo tienes tomado, si su cuello llega al collar abierto, se lo pones
-      if (this.free && this.chain && this.tie) {
-        const end = this.chain[this.chain.length - 1];
-        const [ex, ey] = proj(end.x, end.y, end.z);
-        if (Math.hypot(ex - this.tie.x, ey - this.tie.y) < 10) this.reattach();
-      }
       ts.av = clamp(ts.av + torque * dt, -14, 14);
       ts.ang = clamp(ts.ang + ts.av * dt, -1.4, 1.4);
     } else if (ts.phase === "air") {
@@ -2608,6 +2608,7 @@ export class Scene {
     for (let it = 0; it < 20; it++) {
       Object.assign(pts[0], { x: A.x, y: A.y, z: A.z });
       if (!this.free) Object.assign(pts[N], { x: E.x, y: E.y, z: E.z });
+      else if (this.endGrip) Object.assign(pts[N], this.endGrip);
       if (hang) for (let i = hang.gi0; i <= hang.gi; i++) Object.assign(pts[i], hang.grip);
       // cada eslabón mantiene su largo
       for (let i = 0; i < N; i++) {
@@ -2619,7 +2620,7 @@ export class Scene {
         const d = Math.hypot(dx, dy, dz) || 1e-6;
         const held = (j) => hang && j >= hang.gi0 && j <= hang.gi;
         const wa = i === 0 || held(i) ? 0 : 1;
-        const wb = (i + 1 === N && !this.free) || held(i + 1) ? 0 : 1;
+        const wb = (i + 1 === N && (!this.free || this.endGrip)) || held(i + 1) ? 0 : 1;
         if (!wa && !wb) continue;
         const k = (d - seg) / d / (wa + wb);
         a.x += dx * k * wa;
@@ -2632,7 +2633,7 @@ export class Scene {
       // choca con el piso, las paredes y el balde
       for (let i = 1; i <= N; i++) {
         const p = pts[i];
-        if (i === N && !this.free) continue;
+        if (i === N && (!this.free || this.endGrip)) continue;
         if (hang && i >= hang.gi0 && i <= hang.gi) continue;
         if (p.z < 0) p.z = 0;
         p.x = clamp(p.x, 0.6, 95.5);
@@ -3225,9 +3226,46 @@ export class Scene {
     this.lastInteraction = this.t;
   }
 
-  // Lo llevas hasta el collar abierto: se lo vuelves a poner y el candado se cierra.
+  // ¿El dedo está sobre la punta de la cadena con el collar abierto?
+  collarAt(cx, cy) {
+    if (!this.free || !this.chain) return false;
+    const [x, y] = this.toLow(cx, cy);
+    const e = this.chain[this.chain.length - 1];
+    const [ex, ey] = proj(e.x, e.y, e.z);
+    return Math.hypot(x - ex, y - ey) < 7;
+  }
+
+  // Llevas el collar abierto con el dedo (por el piso o levantándolo). Si llega a su cuello, se lo pones.
+  dragCollar(cx, cy, start = false) {
+    const [lx, ly] = this.toLow(cx, cy);
+    const e = this.chain[this.chain.length - 1];
+    if (start) this.collarS = e.x + e.y;
+    const u = lx - OX;
+    let S = this.collarS;
+    let z = S / 2 + OY - ly;
+    if (z < 0) (z = 0), (S = 2 * (ly - OY)), (this.collarS = S);
+    let x = clamp((S + u) / 2, 1, 95);
+    let y = clamp((S - u) / 2, 1, 95);
+    z = Math.min(z, 70);
+    // no llega más lejos que el largo de la cadena
+    const A = CHAIN_ANCHOR;
+    const max = CHAIN_LEN + 4;
+    const d = Math.hypot(x - A.x, y - A.y, z - A.z);
+    if (d > max) (x = A.x + ((x - A.x) * max) / d), (y = A.y + ((y - A.y) * max) / d), (z = Math.max(0, A.z + ((z - A.z) * max) / d));
+    this.endGrip = { x, y, z };
+    const [ex, ey] = proj(x, y, z);
+    if (this.tie && this.head.x > -100 && Math.hypot(ex - this.tie.x, ey - this.tie.y) < 8) {
+      this.endGrip = null;
+      for (const p of this.touches.values()) p.collarEnd = false;
+      this.reattach();
+    }
+    this.lastInteraction = this.t;
+  }
+
+  // Le pones el collar: el candado se cierra.
   reattach() {
     this.free = false;
+    this.endGrip = null;
     this.env("clunk", 0.8);
     if (this.moodUntil !== Infinity) (this.mood = "sad"), (this.moodUntil = this.t + 5);
     this.quip("sad", true);
