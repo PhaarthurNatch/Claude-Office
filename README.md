@@ -160,11 +160,10 @@ Se activan los *fallbacks* del lado del servidor (`fallbacks: "default"`): si un
 En `web/` está la versión pública: solo el duende en su casa, sin chat ni servidor.
 Cada persona que abre el enlace tiene su propio duende (se guarda en su navegador) y le pone nombre.
 
-- Se publica sola en Firebase Hosting con `.github/workflows/firebase.yml` en cada cambio.
-- Una sola vez: crea un proyecto en Firebase (con Hosting), genera una clave de cuenta de servicio
-  y guárdala en GitHub como secreto `FIREBASE_SERVICE_ACCOUNT`; el ID del proyecto va como variable `FIREBASE_PROJECT_ID`.
-- El enlace queda en `https://<id-del-proyecto>.web.app`.
-- Entrar con Google (opcional): el duende se guarda en Firestore (`duendes/{uid}`) y es el mismo en todos tus dispositivos.
-  En la consola: registra una app web, activa Authentication → Google y crea la base de Firestore.
-  Las reglas (`firestore.rules`) se publican con el mismo workflow.
+- Se publica sola en GitHub Pages con `.github/workflows/pages.yml` (una vez: Settings → Pages → Source: GitHub Actions).
+- El enlace queda en `https://<usuario>.github.io/Claude-Office/`.
+- Entrar con Google (opcional) usa Firebase solo para la cuenta y para guardar el duende en Firestore (`duendes/{uid}`):
+  registra una app web en Firebase, activa Authentication → Google, agrega `<usuario>.github.io` en los dominios autorizados,
+  crea la base de Firestore con las reglas de `firestore.rules`, y pon la configuración de la app web en la variable
+  de GitHub Actions `FIREBASE_CONFIG` (o en `web/firebase-config.json`).
 - Para probarla en tu computador: `node scripts/build-web.mjs` y sirve la carpeta `_site/`.

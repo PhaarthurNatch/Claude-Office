@@ -1,35 +1,4 @@
 {
-  "hosting": {
-    "public": "_site",
-    "predeploy": [
-      "node scripts/build-web.mjs _site"
-    ],
-    "ignore": [
-      "firebase.json",
-      "**/.*"
-    ],
-    "cleanUrls": true,
-    "headers": [
-      {
-        "source": "sw.js",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "no-cache"
-          }
-        ]
-      },
-      {
-        "source": "**/*.@(js|css|html|webmanifest)",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "no-cache"
-          }
-        ]
-      }
-    ]
-  },
   "firestore": {
     "rules": "firestore.rules"
   }

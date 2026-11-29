@@ -1,6 +1,6 @@
 // Service worker: permite instalar la app y abrirla sin conexión.
 // Siempre intenta la red primero (para recibir actualizaciones) y usa la copia guardada si falla.
-const CACHE = "duende-web-v3";
+const CACHE = "duende-web-v4";
 const SHELL = ["./", "index.html", "style.css", "web.css", "app.js", "cloud.js", "scene.js", "voice.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -15,7 +15,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/__/")) return; // lo de Firebase (inicio de sesión) va directo
+  if (event.request.method !== "GET" || url.origin !== location.origin || url.pathname.endsWith("firebase-config.json")) return;
   event.respondWith(
     fetch(event.request)
       .then((res) => {
