@@ -1252,10 +1252,10 @@ export class Scene {
       const [bx, by] = proj(BOWL.x, BOWL.y, 2);
       this.spawn("bubble", bx + (Math.random() - 0.5) * 6, by);
     }
-    if (doing === "sleep" && Math.random() < dt * 0.18) this.sfx("snore");
-    if (doing === "drink" && Math.random() < dt * 2.2) this.sfx("lap");
-    if (doing === "dive" && Math.random() < dt * 0.9) this.sfx("blub");
-    if (doing === "mourn" && Math.random() < dt * 0.45) this.sfx("sob");
+    if (doing === "sleep" && Math.random() < dt * 0.08) this.sfx("snore");
+    if (doing === "drink" && Math.random() < dt * 0.25) this.sfx("lap");
+    if (doing === "dive" && Math.random() < dt * 0.2) this.sfx("blub");
+    if (doing === "mourn" && Math.random() < dt * 0.25) this.sfx("sob");
     if (doing === "sleep" && Math.random() < dt * 0.6) this.spawn("z", (this.zAt || this.head).x - 2, (this.zAt || this.head).y);
     if (doing === "pipes" && Math.random() < dt * 1.2) {
       const [px, py] = proj(1.5, 76, 30 + Math.random() * 20);
@@ -1302,9 +1302,9 @@ export class Scene {
     // (la cucaracha camina en silencio)
     if ((doing === "draw" || (this.mode === "work" && ch.arrived)) && t > (this.nextScribble || 0)) {
       this.env("scribble");
-      this.nextScribble = t + 0.5 + Math.random() * 0.8;
+      this.nextScribble = t + 6 + Math.random() * 6;
     }
-    if (doing === "vr" && Math.random() < dt * 0.5) this.env("chirp");
+    if (doing === "vr" && Math.random() < dt * 0.15) this.env("chirp");
     if (doing === "mirror") {
       const phase = Math.floor(t / 5) % 2;
       if (phase === 1 && this.mirrorPhase === 0) this.env("ting");
