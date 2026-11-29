@@ -189,15 +189,15 @@ export class Voice {
         this.blip({ pitch: r(170, 210), dur: 0.25, slide: -0.1, vowel: "o", type: "triangle", vol: 0.35 * vol });
         this.blip({ pitch: r(520, 640), dur: 0.12, vowel: "i", type: "sine", vol: 0.15 * vol });
         break;
-      case "tick": // el radiador que se dilata
-        this.hiss({ dur: 0.02, freq: r(2500, 3500), q: 6, vol: 0.35 * vol });
-        this.hiss({ dur: 0.02, freq: r(2500, 3500), q: 6, vol: 0.25 * vol, at: r(0.25, 0.5) });
+      case "tick": // el radiador que se dilata (un "toc" de metal, no un pitido)
+        this.hiss({ dur: 0.025, freq: r(1200, 1600), q: 1.5, vol: 0.3 * vol });
+        this.hiss({ dur: 0.025, freq: r(1200, 1600), q: 1.5, vol: 0.2 * vol, at: r(0.25, 0.5) });
         break;
       case "bzz": // la abejita
         this.blip({ pitch: r(210, 240), dur: r(0.35, 0.6), slide: r(-0.1, 0.15), vowel: "e", type: "sawtooth", vol: 0.12 * vol, vibrato: 0.06 });
         break;
       case "skitter": // patitas de la cucaracha
-        for (let i = 0; i < 4; i++) this.hiss({ dur: 0.012, freq: r(4000, 6000), q: 5, vol: 0.12 * vol, at: i * 0.045 });
+        for (let i = 0; i < 4; i++) this.hiss({ dur: 0.012, freq: r(1800, 2600), q: 1.2, vol: 0.08 * vol, at: i * 0.045 });
         break;
       case "step": // pasitos
         this.hiss({ dur: 0.03, freq: r(500, 700), q: 1.2, vol: 0.12 * vol });

@@ -1295,12 +1295,13 @@ export class Scene {
       for (let i = 0; i < n; i++) setTimeout(() => this.drip(src), 150 + i * (250 + Math.random() * 300));
       this.nextPipe = t + (doing === "pipes" ? 8 + Math.random() * 7 : 90 + Math.random() * 90);
     }
-    if (t > (this.nextTick ?? 12)) this.env("tick", 0.8), (this.nextTick = t + 20 + Math.random() * 40);
+    if (t > (this.nextTick ?? 40)) this.env("tick", 0.6), (this.nextTick = t + 60 + Math.random() * 60);
     if (t > (this.nextBzz ?? 8)) {
       this.env("bzz", this.bee.mode === "attack" ? 1.1 : 0.5);
       this.nextBzz = t + (this.bee.mode === "attack" ? 1.5 : 12 + Math.random() * 13);
     }
-    if (!this.roach.dead && this.roach.wait <= 0 && Math.random() < dt * 0.3) this.env("skitter");
+    // patitas de la cucaracha: muy de vez en cuando (antes sonaban cada pocos segundos)
+    if (!this.roach.dead && this.roach.wait <= 0 && t > (this.nextSkitter ?? 30)) this.env("skitter", 0.6), (this.nextSkitter = t + 40 + Math.random() * 50);
     if ((doing === "draw" || (this.mode === "work" && ch.arrived)) && t > (this.nextScribble || 0)) {
       this.env("scribble");
       this.nextScribble = t + 0.5 + Math.random() * 0.8;
