@@ -59,7 +59,7 @@ const nameInput = document.getElementById("name-input");
 let goblinName = (store.get(NAME_KEY) || "").trim();
 const showName = () => {
   nameText.textContent = goblinName || "Duende";
-  document.title = goblinName ? `${goblinName} · Abuse Goblin` : "Abuse Goblin";
+  document.title = "Abuse Goblin";
 };
 function askName(first) {
   document.getElementById("name-title").textContent = first ? "¡Hola!" : "Su nombre";
