@@ -27,6 +27,7 @@
         <span id="udetail" class="usage-note" hidden></span>
       </button>
       <button id="sound" class="sound-btn" type="button">🔊</button>
+      <button id="gallery" class="sound-btn gallery-btn" type="button" aria-label="Galería de sus dibujos" title="Galería de sus dibujos">🖼️</button>
       <div id="doing" class="doing-tag" aria-hidden="true"></div>
       <canvas id="scene"></canvas>
       <button id="zoomreset" class="zoom-reset" type="button" hidden>Ver todo</button>
@@ -77,6 +78,15 @@
       <div id="login-error" class="login-error" hidden>Esa no es. Intenta de nuevo.</div>
       <button type="submit">Entrar</button>
     </form>
+  </dialog>
+
+  <dialog id="gallery-dialog" class="gallery">
+    <div class="gallery-head">
+      <h2>Sus dibujos</h2>
+      <button id="gallery-close" class="icon-btn" type="button" aria-label="Cerrar">✕</button>
+    </div>
+    <div id="gallery-grid" class="gallery-grid"></div>
+    <button id="gallery-view" class="gallery-view" type="button" hidden aria-label="Volver a la galería"><img alt="Dibujo" /></button>
   </dialog>
 
   <script type="module" src="app.js"></script>

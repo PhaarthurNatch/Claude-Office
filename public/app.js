@@ -1008,10 +1008,12 @@ function maybeGiftDrawing(text, asked = false) {
   }
   if (!gift) return;
   const kind = drawingFor(text);
-  // va a su papel, lo dibuja de verdad y te lo trae; ahí aparece en el chat
+  // va a su papel, lo dibuja de verdad y te lo trae; ahí aparece en el chat y queda en la galería
   scene.drawGift(() => {
+    const seed = Math.floor(Math.random() * 1e9);
     const el = addMsg("assistant", CAPTIONS[kind]);
-    addPics(el, [makeDrawing(kind)]);
+    addPics(el, [makeDrawing(kind, seed)]);
+    saveToGallery(kind, seed);
   });
 }
 
@@ -1147,3 +1149,64 @@ new MutationObserver(() => {
   // si cambia el tamaño (teclado, chat escondido, girar el celular) la vista se reacomoda
   new ResizeObserver(apply).observe(canvas);
 }
+
+// ---------- Galería: todos los dibujos que te ha regalado ----------
+const GALLERY_KEY = "claude-office:gallery";
+const galleryBtn = document.getElementById("gallery");
+const galleryDlg = document.getElementById("gallery-dialog");
+const galleryGrid = document.getElementById("gallery-grid");
+const galleryView = document.getElementById("gallery-view");
+
+function loadGallery() {
+  try {
+    const list = JSON.parse(store.get(GALLERY_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function saveToGallery(kind, seed) {
+  const list = loadGallery();
+  list.push({ kind, seed, at: Date.now() });
+  store.set(GALLERY_KEY, JSON.stringify(list.slice(-200)));
+}
+function openGallery() {
+  const list = loadGallery().slice().reverse();
+  galleryGrid.textContent = "";
+  galleryView.hidden = true;
+  galleryGrid.hidden = false;
+  if (!list.length) {
+    const empty = document.createElement("p");
+    empty.className = "gallery-empty";
+    empty.textContent = "Todavía no te ha regalado dibujos. Pídele uno.";
+    galleryGrid.appendChild(empty);
+  }
+  for (const d of list) {
+    const url = makeDrawing(d.kind, d.seed);
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "gallery-item";
+    const im = document.createElement("img");
+    im.src = url;
+    im.alt = "Dibujo";
+    const when = document.createElement("span");
+    when.textContent = new Date(d.at).toLocaleDateString("es", { day: "numeric", month: "short" });
+    item.append(im, when);
+    item.addEventListener("click", () => {
+      galleryView.querySelector("img").src = url;
+      galleryView.hidden = false;
+      galleryGrid.hidden = true;
+    });
+    galleryGrid.appendChild(item);
+  }
+  galleryDlg.showModal();
+}
+galleryBtn.addEventListener("click", openGallery);
+galleryView.addEventListener("click", () => {
+  galleryView.hidden = true;
+  galleryGrid.hidden = false;
+});
+document.getElementById("gallery-close").addEventListener("click", () => galleryDlg.close());
+galleryDlg.addEventListener("click", (e) => {
+  if (e.target === galleryDlg) galleryDlg.close(); // tocar afuera cierra
+});

@@ -3412,14 +3412,15 @@ function glyphRows(b, rows, x, y, c) {
 
 // ---------- Dibujos con crayones que te regala ----------
 // Genera en un canvas un dibujo infantil en una hoja arrugada. tipo: nosotros | familia | cucaracha | afuera
-export function makeDrawing(kind = "nosotros") {
+// seed: con la misma semilla sale el mismo dibujo (así la galería los puede volver a mostrar)
+export function makeDrawing(kind = "nosotros", seed0 = Math.floor(Math.random() * 1e6)) {
   const W = 360;
   const H = 270;
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
   const g = c.getContext("2d");
-  let seed = Math.floor(Math.random() * 1e6) + 7;
+  let seed = (seed0 % 2147483000) + 7;
   const rnd = () => {
     seed = (seed * 16807) % 2147483647;
     return seed / 2147483647;
@@ -3433,14 +3434,6 @@ export function makeDrawing(kind = "nosotros") {
   g.lineTo(10, H - 6 - rnd() * 8);
   g.closePath();
   g.fill();
-  g.strokeStyle = "rgba(120,110,90,0.25)";
-  g.lineWidth = 1.5;
-  for (let i = 0; i < 7; i++) {
-    g.beginPath();
-    g.moveTo(rnd() * W, rnd() * H);
-    for (let k = 0; k < 3; k++) g.lineTo(rnd() * W, rnd() * H);
-    g.stroke();
-  }
   // trazo de crayón: líneas temblorosas y gruesas
   const crayon = (color, pts, width = 5, fill = false) => {
     g.strokeStyle = color;
