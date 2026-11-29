@@ -1573,6 +1573,12 @@ export class Scene {
     return Math.abs(x - h.x) < 14 + pad && y > h.y - 4 - pad && y < h.foot + 3 + pad;
   }
 
+  // ¿Este dedo está tocando algo de la escena? (para que el zoom no mueva la vista mientras tanto)
+  ownsPointer(id) {
+    const p = this.touches.get(id);
+    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.grabbed));
+  }
+
   listenTouches(canvas) {
     canvas.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;

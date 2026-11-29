@@ -1067,7 +1067,8 @@ new MutationObserver(() => {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
       moved = false;
-      onGoblin = scene.hitTest(e.clientX, e.clientY) || (scene.canGrabChain() && scene.chainAt(e.clientX, e.clientY) >= 0);
+      // si el dedo tomó algo de la escena (el duende, la cadena, la lámpara…), la vista no se mueve
+      onGoblin = scene.ownsPointer(e.pointerId);
     }
     if (pointers.size >= 2) moved = true;
     startGesture();
