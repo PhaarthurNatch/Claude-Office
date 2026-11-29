@@ -3,10 +3,11 @@
 
 // El lienzo alcanza para los dos cuartos completos (sin esquinas cortadas).
 const LW = 300;
-const LH = 240;
+const LH = 306;
 // Dónde queda el mundo en el lienzo (fijo: el acercamiento y el movimiento los hace el zoom de la app).
 let OX = 196;
-let OY = 82;
+let OY = 152;
+const UP = 72; // altura del piso de la despensa (arriba del sótano)
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -486,6 +487,13 @@ export function buildSprite(o = {}) {
       const w = Math.sin(t * 1.5) > 0 ? 1 : 0;
       limb([[9, 15], [8, 14], [8, 13], [7, 12], [7 - w, 11]], PAL.g);
       rightArm();
+    } else if (arm === "eat") {
+      // come de una lata: la lleva a la boca y la baja
+      const up = Math.sin(t * 2.5) > 0;
+      if (up) limb([[16, 16], [16, 15], [15, 14]], PAL.G);
+      else limb([[16, 16], [17, 17], [17, 18]], PAL.G);
+      const [cx, cy] = up ? [13, 11] : [17, 19];
+      for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 3; dx++) U(cx + dx, cy + dy, dy === 1 ? col("#c94a3a") : dx === 0 ? col("#d4d8dc") : col("#9aa0a6"));
     }
 
     // Cara: ojos negros grandes y separados, boca chiquita
@@ -790,6 +798,10 @@ const SPOTS = {
   center2: { x: 52, y: 142, z: 0, pose: "stand", view: "front" }, // en el cuarto de las escaleras
   inspect: { x: 50, y: 50, z: 0, pose: "crouch", view: "front" }, // donde tocaste el piso (se mueve)
   corner2: { x: 88, y: 110, z: 0, pose: "hug", view: "front" },
+  pantryLook: { x: 52, y: 14, z: 0, level: 1, pose: "stand", view: "back" }, // mirando la comida en los estantes
+  pantryEat: { x: 44, y: 54, z: 0, level: 1, pose: "sit", view: "front" }, // sentado comiendo
+  center3: { x: 50, y: 66, z: 0, level: 1, pose: "stand", view: "front" },
+  bedHere: { x: 50, y: 50, z: 0, pose: "curl" }, // dormir donde está (se mueve)
   crateSit: { x: 87, y: 172, z: 8, pose: "perch", view: "front" }, // arriba de la caja de las latas
   cratePeek: { x: 82, y: 148, z: 0, pose: "stand", view: "back" }, // asomado a la caja de los trapos
   bucketFront: { x: 41, y: 16, z: 11, pose: "perch", view: "front" }, // en su balde, mirándote // rincón del cuarto de las escaleras
@@ -804,9 +816,17 @@ const ROOM2 = { x0: 0, x1: 96, y0: 96, y1: 192 }; // del mismo tamaño que el s�
 const DOOR = { x0: 44, x1: 56, h: 28 };
 const DOOR_IN = { x: 50, y: 90 }; // delante de la puerta, en su cuarto
 const DOOR_OUT = { x: 50, y: 103 }; // delante de la puerta, en el cuarto de las escaleras
-const STAIR_LIGHT = { x: 1, y: 106, z: 62 };
+const STAIR_LIGHT = { x: 9, y: 100, z: 80 }; // la luz de la despensa que baja por la escalera
+const BULB3 = { x: 50, y: 50, z: UP + 50 }; // la bombilla de la despensa
 const BULB2 = { x: 56, y: 146, z: 50 }; // la bombilla del cuarto de las escaleras // luz que se cuela bajo la puerta de arriba de la escalera
-const roomOf = (p) => (p.y > 96 ? 2 : 1);
+// 1 = su sótano, 2 = el de las escaleras, 3 = la despensa (arriba del sótano, se llega por la escalera)
+const roomOf = (p) => (p.level === 1 ? 3 : p.y > 96 ? 2 : 1);
+// Camino por la escalera (en el cuarto 2, pegada a la pared izquierda): pie, arriba y entrada a la despensa
+const ST_APPROACH = { x: 24, y: 186 };
+const ST_FOOT = { x: 9, y: 189 };
+const ST_TOP = { x: 9, y: 104, stairs: true };
+const ST_IN = { x: 9, y: 88, level: 1 };
+const stairZ = (y) => clamp(((189 - y) / (189 - 104)) * UP, 0, UP);
 // dónde gotean los tubos (uniones del tubo de la pared izquierda y el tubo de arriba a la derecha)
 const DRIPS = [
   { x: 4.6, y: 75.5, z: 20 },
@@ -893,6 +913,10 @@ const ACTIVITIES = {
   explore: { spot: "center2", label: "explorando el otro cuarto" },
   inspect: { spot: "inspect", label: "investigando un ruido" },
   corner2: { spot: "corner2", label: "en el rincón" },
+  pantry_eat: { spot: "pantryEat", label: "comiendo de la alacena", arm: "eat" },
+  pantry_look: { spot: "pantryLook", label: "mirando la comida" },
+  explore3: { spot: "center3", label: "en la despensa" },
+  sleep_here: { spot: "bedHere", label: "durmiendo", sleep: true },
   crate_sit: { spot: "crateSit", label: "sentado en una caja balanceando los pies", swing: true },
   peek: { spot: "cratePeek", label: "mirando dentro de las cajas", peek: true },
   bucket_swing: { spot: "bucketFront", label: "balanceando los pies en su balde", swing: true },
@@ -926,6 +950,7 @@ export class Scene {
     this.push = null; // empujón de verdad por el piso (golpes)
     this.lamp = { ang: 0, av: 0 }; // la bombilla se mece si la tocas
     this.lamp2 = { ang: 0, av: 0 }; // la del cuarto de las escaleras
+    this.lamp3 = { ang: 0, av: 0 }; // la de la despensa
     this.lampOnUntil = 0; // sin energía, el interruptor la prende un minuto
     this.lightSwitch = true; // el interruptor de la pared (encendido / apagado)
     this.bee = { x: 30, y: 60, z: 40, tx: 50, ty: 40, tz: 35, mode: "wander", nextTarget: 0, nextSting: 90 + Math.random() * 120, until: 0 };
@@ -1183,6 +1208,7 @@ export class Scene {
     if (!recent(last)) return s;
     if (this.free) s += "; ¡te abrieron el candado y el collar: estás libre, sin cadena!";
     if (roomOf(this.ch) === 2) s += "; estás en el otro cuarto del sótano, donde están las escaleras que suben";
+    if (roomOf(this.ch) === 3) s += "; subiste la escalera: estás en la despensa, llena de latas y frascos de comida";
     if (this.t - this.lastSquash < 300) s += "; hace poco aplastaron a tu cucaracha mascota y estás muy triste";
     else if (this.t - this.lastNewRoach < 300) s += "; acaba de llegar una cucaracha nueva desde debajo del radiador y es tu nueva amiga";
     if (this.t - this.lastSting < 120) s += "; hace poquito te picó la abejita que vuela por el sótano";
@@ -1204,24 +1230,22 @@ export class Scene {
     })();
     // sin su cucaracha (si la aplastaron) no puede jugar con ella
     let options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || !this.roach?.dead);
-    // las cosas del cuarto de las escaleras (de noche no: duerme en su esquina del primer cuarto)
+    // las cosas de los otros cuartos (de noche no: duerme en su esquina del primer cuarto)
     const room2 = night ? [] : this.offDuty ? [["corner2", 1]] : [["stairs", 2], ["explore", 1], ["corner2", 0.5], ["crate_sit", 1.5], ["peek", 1.5]];
+    const room3 = night || this.offDuty ? [] : [["pantry_eat", 1.2], ["pantry_look", 1.2], ["explore3", 0.6]];
     // encadenado, después de un tirón no lo vuelve a intentar por un rato
-    const tryRoom2 = this.free || this.t > (this.noRoom2Until || 0);
-    if (roam) {
-      // puerta abierta: anda libre por los dos cuartos
-      if (tryRoom2) options = options.concat(room2);
-    } else if (room === 2) {
-      // puerta cerrada y él en el cuarto de las escaleras: solo lo de ahí.
-      // Si es de noche y no puede ir a su esquina, se duerme en el suelo donde está.
-      if (night && this.ch) {
-        SPOTS.bed2.x = clamp(this.ch.x, 8, 88);
-        SPOTS.bed2.y = clamp(this.ch.y, 104, 184);
-      }
-      options = night ? [["sleep2", 1]] : room2;
+    const tryOut = this.free || this.t > (this.noRoom2Until || 0);
+    const rooms = roam ? [1, 2, 3] : room === 1 ? [1] : [2, 3];
+    if (rooms.includes(2) && (room !== 1 || tryOut)) options = options.concat(room2, room3);
+    // de noche, si no puede llegar a su esquina, se duerme en el suelo donde está
+    if (night && !rooms.includes(1) && this.ch) {
+      SPOTS.bedHere.x = this.ch.x;
+      SPOTS.bedHere.y = this.ch.y;
+      SPOTS.bedHere.level = this.ch.level || 0;
+      options = [["sleep_here", 1]];
     }
-    options = options.filter(([a]) => roam || roomOf(SPOTS[ACTIVITIES[a].spot]) === room);
-    if (!options.length) options = [[room === 2 ? "explore" : "corner", 1]];
+    options = options.filter(([a]) => rooms.includes(roomOf(SPOTS[ACTIVITIES[a].spot])));
+    if (!options.length) options = [[{ 1: "corner", 2: "explore", 3: "explore3" }[room], 1]];
     const pool = options.length > 1 ? options.filter(([a]) => a !== this.activity) : options;
     let r = Math.random() * pool.reduce((sum, [, w]) => sum + w, 0);
     for (const [name, w] of pool) if ((r -= w) <= 0) return name;
@@ -1326,20 +1350,24 @@ export class Scene {
   }
 
   // ¿Puede llegar a ese lugar? (pasar al otro cuarto requiere la puerta abierta, y para ir allá, estar libre)
+  // Cuartos a los que puede llegar desde donde está (la escalera une el 2 con la despensa; la puerta, el 1 con el 2)
+  reachableRooms(from = this.ch ? roomOf(this.ch) : 1) {
+    if (this.doorOpen) return [1, 2, 3];
+    return from === 1 ? [1] : [2, 3];
+  }
+
   canReach(name) {
     const ch = this.ch;
     if (!ch) return roomOf(SPOTS[name]) === 1;
-    const from = roomOf(ch);
-    const to = roomOf(SPOTS[name]);
-    if (from === to) return true;
-    return this.doorOpen; // si está encadenado lo intenta, pero la cadena lo frena
+    return this.reachableRooms().includes(roomOf(SPOTS[name])); // encadenado lo intenta, pero la cadena lo frena
   }
 
   goTo(name) {
     const ch = this.ch;
     // "venir a tu lado" es en el cuarto donde está
-    if (name === "center" && roomOf(ch) === 2) name = "center2";
-    if (!this.canReach(name)) name = roomOf(ch) === 2 ? "center2" : "center";
+    const here = { 1: "center", 2: "center2", 3: "center3" }[roomOf(ch)];
+    if (name === "center") name = here;
+    if (!this.canReach(name)) name = here;
     // él nunca se mete solo al microondas ni se amarra solo al radiador
     if (ACTIVITIES[name]?.keep && this.placed !== name) {
       this.leavePlaced();
@@ -1350,14 +1378,31 @@ export class Scene {
     const path = [];
     const last = ch;
     const hub = (a, b2) => Math.hypot(a.x - HUB.x, a.y - HUB.y) > 10 && Math.hypot(b2.x - HUB.x, b2.y - HUB.y) > 10;
-    if (roomOf(ch) === 1 && roomOf(to) === 2) {
-      // por la puerta hacia el cuarto de las escaleras
-      if (hub(last, DOOR_IN)) path.push(HUB);
-      path.push(DOOR_IN, DOOR_OUT);
-    } else if (roomOf(ch) === 2 && roomOf(to) === 1) {
-      path.push(DOOR_OUT, DOOR_IN);
-      if (hub(DOOR_IN, to)) path.push(HUB);
-    } else if (roomOf(to) === 1 && hub(last, to)) path.push(HUB);
+    // de cuarto en cuarto: por la puerta (1↔2) y por la escalera (2↔3)
+    let at = roomOf(ch);
+    const goal = roomOf(to);
+    let prev = last;
+    const leg = (pts) => {
+      path.push(...pts);
+      prev = pts[pts.length - 1];
+    };
+    for (let guard = 0; at !== goal && guard < 3; guard++) {
+      if (at === 1) {
+        if (hub(prev, DOOR_IN)) leg([HUB]);
+        leg([DOOR_IN, DOOR_OUT]);
+        at = 2;
+      } else if (at === 2 && goal === 3) {
+        leg([ST_APPROACH, ST_FOOT, ST_TOP, ST_IN]);
+        at = 3;
+      } else if (at === 3) {
+        leg([ST_IN, ST_TOP, ST_FOOT, ST_APPROACH]);
+        at = 2;
+      } else {
+        leg([DOOR_OUT, DOOR_IN]);
+        at = 1;
+      }
+    }
+    if (goal === 1 && hub(prev, to)) path.push(HUB);
     path.push(to);
     ch.path = path;
     ch.spot = name;
@@ -1378,6 +1423,10 @@ export class Scene {
         if (ch.sitT === 0) ch.seat = null;
       } else {
         const target = ch.path[0];
+        // subiendo o bajando: en la escalera la altura sigue los peldaños; en la despensa, el piso de arriba
+        if (target.level === 1) (ch.level = 1), (ch.onStairs = false);
+        else if (target.stairs || target === ST_FOOT) (ch.level = 0), (ch.onStairs = target.stairs || ch.onStairs);
+        else if (ch.onStairs && target === ST_APPROACH) ch.onStairs = false;
         const dx = target.x - ch.x;
         const dy = target.y - ch.y;
         const dist = Math.hypot(dx, dy);
@@ -1403,7 +1452,7 @@ export class Scene {
           ch.x += (dx / dist) * step;
           ch.y += (dy / dist) * step;
           ch.moving = true;
-          if (!this.free) this.chainStop();
+          if (!this.free && !ch.level) this.chainStop();
           ch.view = dx + dy >= 0 ? "front" : "back";
           ch.mirror = dx - dy < 0;
           ch.frameT += dt;
@@ -1505,7 +1554,7 @@ export class Scene {
 
     this.updateRoach(dt, doing);
     // cuando él cambia de cuarto, la app mueve la vista para allá
-    const room = ch.y > 106 ? 2 : 1; // (asomarse por la puerta no cuenta)
+    const room = ch.level ? 3 : ch.y > 106 ? 2 : 1; // (asomarse por la puerta no cuenta)
     if (room !== this.camRoom) {
       this.camRoom = room;
       this.onRoomChange?.(room);
@@ -1564,7 +1613,7 @@ export class Scene {
     }
     if (Math.abs(this.lamp.av) > 1.2 && t > (this.nextCreak || 0)) this.env("creak"), (this.nextCreak = t + 0.7);
     // la bombilla colgando: péndulo que se va frenando
-    for (const l of [this.lamp, this.lamp2]) {
+    for (const l of [this.lamp, this.lamp2, this.lamp3]) {
       l.av += (-16 * Math.sin(l.ang) - 0.9 * l.av) * dt;
       l.ang += l.av * dt;
     }
@@ -1815,6 +1864,8 @@ export class Scene {
   lookingAt() {
     const st = this.canvas.parentElement.getBoundingClientRect();
     const [lx, ly] = this.toLow(st.left + st.width / 2, st.top + st.height / 2);
+    // arriba de su sótano (y no de lado) = la despensa
+    if (ly < OY - 12 && Math.abs(lx - OX) < 100) return 3;
     const u = lx - OX;
     const w = 2 * (ly - OY + 20);
     return (w - u) / 2 > 100 ? 2 : 1;
@@ -1822,7 +1873,7 @@ export class Scene {
 
   // Centro de un cuarto en el lienzo (para que la app acerque la vista ahí).
   roomCenter(room) {
-    return proj(48, room === 2 ? 144 : 48, 22);
+    return proj(48, room === 2 ? 144 : 48, room === 3 ? UP + 22 : 22);
   }
 
   // Coordenadas de la pantalla → píxeles de la escena (sirve también con zoom).
@@ -1881,6 +1932,7 @@ export class Scene {
         // mantener presionado sin mover = tomarlo
         p.timer = setTimeout(() => {
           if (this.touches.get(e.pointerId) !== p || p.moved || p.multi) return;
+          if (this.ch.level || this.ch.onStairs) return; // en la escalera o arriba no se lo toma
           p.grabbed = true;
           this.grab(p.x, p.y);
         }, 380);
@@ -2615,12 +2667,17 @@ export class Scene {
     b.tag = 0;
     this.drawChain(b);
 
-    const inRoom2 = roomOf(this.ch) === 2;
+    const where = roomOf(this.ch);
+    const inRoom2 = where === 2;
+    // la despensa se ve cuando la miras (o si él está ahí y ves todo); si no, se ve el sótano de abajo
+    const look = this.lookingAt();
+    const showUpper = look === 3 || (where === 3 && !this.zoomed);
+    this.showUpper = showUpper;
     const items = this.furnitureItems();
     items.push({ depth: this.roach.x + this.roach.y, draw: () => this.drawRoach(b) });
     // buceando, su cabeza queda encima del plato (se dibuja después del plato)
     const diving = this.ch.seat?.pose === "dive" && this.ch.sitT > 0.5 && !this.toss;
-    if (!inRoom2) items.push({ depth: diving ? BOWL.x + BOWL.y + 0.5 : this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
+    if (where === 1) items.push({ depth: diving ? BOWL.x + BOWL.y + 0.5 : this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
     items.sort((a, c) => a.depth - c.depth);
     for (const it of items) it.draw(b);
 
@@ -2628,11 +2685,17 @@ export class Scene {
     b.tag = 2;
     this.drawSharedWall(b);
     this.drawRoom2(b, inRoom2);
+    if (showUpper) {
+      b.tag = 3;
+      this.drawRoom3(b, where === 3);
+    }
     b.tag = 0;
+    if (where === 3 && !showUpper) this.head = { x: -999, y: -999, foot: -999 }; // está arriba y no se ve
 
     this.applyLight(b);
-    this.drawBulb(b);
+    if (!showUpper) this.drawBulb(b);
     this.drawBulb(b, 2);
+    if (showUpper) this.drawBulb(b, 3);
     this.drawParticles(b);
     this.drawBee(b);
     this.drawEmote(b);
@@ -2657,7 +2720,6 @@ export class Scene {
     fillY(b, R.y1, -4, 0, -6, 72, () => edge);
     fillTop(b, -4, R.y0, 0, R.y1, 72, () => cap);
     // puerta chica arriba de la escalera, con luz que se cuela por debajo
-    fillX(b, 0, 100, 112, 59, 72, (X, y, z) => (z < 60 ? col("#ffd27a") : Math.abs(y - 106) < 0.6 ? col("#2a1d12") : col("#4a3322")));
     // piso
     const base = col("#333333");
     const light = col("#383838");
@@ -2765,23 +2827,101 @@ export class Scene {
     }
   }
 
-  // Escalera de madera abierta (se ve el espacio de abajo, con cajas guardadas)
+  // Escalera de madera abierta: sube por la pared izquierda, termina antes de la pared
+  // y por un descanso se llega a la despensa de arriba. Debajo hay cosas guardadas.
   drawStairs(b) {
     const wood = M("#5e4229", { rim: "#8a6a48" });
     const n = 12;
-    const depth = (191 - 100) / n;
+    const y0 = 104; // arriba
+    const y1 = 189; // abajo
+    const depth = (y1 - y0) / n;
     // lo guardado debajo de la escalera
     this.drawCrate(b, 3, 160, 10, 10, 7, "latas");
     this.drawCrate(b, 3, 146, 9, 9, 6, null);
     this.drawBarrel(b, 9, 132);
-    // peldaños (solo la tabla de arriba) y un poste atrás
-    box(b, 15, 100, 0, 2.5, 2.5, 60, wood);
-    for (let k = n - 1; k >= 0; k--) box(b, 0, 191 - depth * (k + 1), 5 * (k + 1) - 1.6, 18, depth, 1.6, wood);
+    // poste que sostiene el descanso de arriba
+    box(b, 15, y0, 0, 2.5, 2.5, UP - 1.6, wood);
+    // peldaños (solo la tabla de arriba)
+    for (let k = n - 1; k >= 0; k--) box(b, 0, y1 - depth * (k + 1), (UP / n) * (k + 1) - 1.6, 18, depth, 1.6, wood);
     // la viga del costado que sostiene los peldaños
-    fillX(b, 18, 100, 191, 0, 61, (X, y, z) => {
-      const top = (5 * (191 - y)) / depth;
+    fillX(b, 18, y0, y1, 0, UP + 1, (X, y, z) => {
+      const top = stairZ(y);
       return z <= top && z > top - 4 ? (z > top - 1 ? col("#8a6a48") : col("#4a3420")) : 0;
     });
+    // descanso arriba, que llega al piso de la despensa
+    box(b, 0, 96, UP - 1.6, 18, y0 - 96, 1.6, wood);
+  }
+
+  // ---------- La despensa (arriba del sótano) ----------
+  drawRoom3(b, withCharacter) {
+    const edge = col("#161616");
+    const cap = col("#3a3a3a");
+    // paredes (las mismas del sótano, que siguen hacia arriba) y su borde
+    fillX(b, 0, -4, 96, UP, UP + 72, (X, y, z) => this.wallLeft(y, z - UP));
+    fillY(b, 96, -4, 0, UP, UP + 72, () => edge);
+    fillTop(b, -4, -4, 0, 96, UP + 72, () => cap);
+    fillY(b, 0, 0, 96, UP, UP + 72, (x, Y, z) => this.wallRight(x, z - UP));
+    fillX(b, 96, -4, 0, UP, UP + 72, () => edge);
+    fillTop(b, 0, -4, 96, 0, UP + 72, () => cap);
+    // piso de tablas
+    fillTop(b, 0, 0, 96, 96, UP, (x, y, z, px, py) => {
+      let c = Math.floor(x / 6) % 2 ? col("#5a3f28") : col("#634530");
+      if (x % 6 < 0.6) c = col("#3e2a1a");
+      if (hash(px, py) > 0.95) c = col("#704e34");
+      if (x < 2.5 || y < 2.5) c = tweak(c, -0.3);
+      return c;
+    });
+    fillX(b, 96, 0, 96, UP - 6, UP, () => col("#202020"));
+    fillY(b, 96, 20, 96, UP - 6, UP, () => col("#262626")); // (donde llega la escalera queda abierto)
+    const items = [];
+    const add = (depth, draw) => items.push({ depth, draw });
+    // estantes llenos de latas y frascos en las dos paredes
+    add(0, () => {
+      for (const [k, zz] of [[0, 12], [1, 28], [2, 44]]) this.drawShelf(b, "y", 8, 88, UP + zz, k);
+      for (const [k, zz] of [[3, 16], [4, 34]]) this.drawShelf(b, "x", 20, 80, UP + zz, k);
+    });
+    // un saco de harina y una caja de papas en el piso
+    add(84 + 84, () => {
+      const [cx, cy] = proj(84, 84, UP);
+      ellipse(b, cx, cy - 4, 6, 5, col("#1c1c1c"));
+      ellipse(b, cx, cy - 4, 5.2, 4.4, col("#d8ccb0"));
+      ellipse(b, cx - 1, cy - 8, 2.5, 1.2, col("#b8a888"));
+      b.set(cx, cy - 4, col("#a33")), b.set(cx + 1, cy - 4, col("#a33"));
+    });
+    add(14 + 74, () => {
+      this.drawCrate(b, 8, 68, 12, 10, 7, null, UP);
+      const [cx, cy] = proj(14, 73, UP + 7);
+      for (const [dx, dy] of [[-3, 0], [0, -1], [3, 0], [-1, 1], [2, 1]]) ellipse(b, cx + dx, cy + dy - 1, 1.4, 1, col("#a07a4a"));
+    });
+    if (withCharacter) {
+      const ch = this.ch;
+      add(ch.x + ch.y + 0.5, () => this.drawCharacter(b));
+    }
+    items.sort((a, c) => a.depth - c.depth);
+    for (const it of items) it.draw();
+  }
+
+  // Un estante pegado a la pared ("y": la de atrás a la derecha; "x": la izquierda) con latas y frascos
+  drawShelf(b, wall, a0, a1, z, seed) {
+    const wood = M("#6b4a2e", { rim: "#8a6a48" });
+    if (wall === "y") box(b, a0, 0, z - 1.5, a1 - a0, 7, 1.5, wood);
+    else box(b, 0, a0, z - 1.5, 7, a1 - a0, 1.5, wood);
+    const labels = ["#c94a3a", "#3a7ac9", "#e0b445", "#4aa05a", "#c96a2a", "#8a4ac9"];
+    const contents = ["#c94a3a", "#e08a30", "#7a3a8a", "#d8c040", "#5a8a3a"];
+    for (let a = a0 + 2, i = 0; a < a1 - 2; a += 4.5, i++) {
+      const [px, py] = wall === "y" ? proj(a, 3.5, z) : proj(3.5, a, z);
+      const X = Math.round(px);
+      const Y = Math.round(py);
+      if (hash(i + seed * 31, seed) > 0.45) {
+        // lata: metal con etiqueta de color
+        const lab = col(labels[Math.floor(hash(i, seed + 7) * labels.length)]);
+        for (let dy = 1; dy <= 4; dy++) for (let dx = -1; dx <= 1; dx++) b.set(X + dx, Y - dy, dy === 2 || dy === 3 ? (dx === -1 ? tweak(lab, 0.25) : lab) : dx === -1 ? col("#e4e8ec") : col("#9aa0a6"));
+      } else {
+        // frasco: vidrio con algo adentro y tapa
+        const ct = col(contents[Math.floor(hash(i, seed + 3) * contents.length)]);
+        for (let dy = 1; dy <= 5; dy++) for (let dx = -1; dx <= 1; dx++) b.set(X + dx, Y - dy, dy === 5 ? col("#c9a24a") : dy <= 3 ? (dx === -1 ? tweak(ct, 0.3) : ct) : col("#b8c8cc"));
+      }
+    }
   }
 
   drawWalls(b) {
@@ -3252,7 +3392,8 @@ export class Scene {
     const t = this.t;
     const seat = ch.seat && ch.sitT > 0.5 ? ch.seat : null;
     const toss = this.toss;
-    const z = toss ? ch.z : ch.seat ? ch.seat.z * ease(ch.sitT) : 0;
+    const base = ch.level ? UP : ch.onStairs ? stairZ(ch.y) : 0; // arriba en la despensa o subiendo la escalera
+    const z = toss ? ch.z : base + (ch.seat ? ch.seat.z * ease(ch.sitT) : 0);
     const speaking = this.speech.shown < this.speech.full.length;
     const mood = this.thinking ? "thinking" : this.mood;
     const act = this.mode === "life" && ch.arrived && !toss ? ACTIVITIES[this.activity] : null;
@@ -3295,7 +3436,7 @@ export class Scene {
 
     // Acostado (durmiendo acurrucado de lado, o boca abajo con la cara en el plato): se dibuja girado
     if (seat && (seat.pose === "curl" || seat.pose === "dive")) {
-      const [sx, sy] = proj(ch.x, ch.y, 0);
+      const [sx, sy] = proj(ch.x, ch.y, base);
       for (let y = -2; y <= 2; y++) for (let x = -12; x <= 12; x++) if ((x / 11) ** 2 + (y / 2.6) ** 2 <= 1) b.dim(sx + x, sy + y, 0.3);
       let sprite;
       let map;
@@ -3322,6 +3463,11 @@ export class Scene {
       return;
     }
 
+    if (atSpot && act.arm === "eat") {
+      mouth = Math.sin(t * 2.5) > 0 && Math.sin(t * 14) > 0 ? 1 : 0;
+      if (Math.random() < 0.03) this.spawn("puff", fx + 3, fy - 10);
+      if (t > (this.nextMunch || 0)) (this.nextMunch = t + 1.2 + Math.random()), this.env("munch");
+    }
     // tomando agua: lengüetazos con la cabeza hacia el plato
     if (atSpot && act.lap) {
       mouth = Math.sin(t * 9) > 0 ? 1 : 0;
@@ -3366,7 +3512,7 @@ export class Scene {
       }
     }
     // sombra
-    const [sx, sy] = proj(ch.x, ch.y, 0);
+    const [sx, sy] = proj(ch.x, ch.y, toss ? 0 : base);
     const sh = clamp(1 - z / 70, 0.45, 1); // más arriba, sombra más chica
     for (let y = -2; y <= 2; y++) for (let x = -6; x <= 6; x++) if ((x / (6.5 * sh)) ** 2 + (y / (2.4 * sh)) ** 2 <= 1) b.dim(sx + x, sy + y, 0.3 * sh);
     // un poquito de cabeza ladeada al escuchar los tubos
@@ -3547,6 +3693,7 @@ export class Scene {
     const dark = lerp(0.84, 0.48, level);
     const [lx, ly] = this.bulbScreen();
     const [lx2, ly2] = this.bulbScreen(2);
+    const [lx3, ly3] = this.bulbScreen(3);
     const flicker = level;
     const d = b.d;
     for (let y = 0; y < b.h; y++) {
@@ -3554,13 +3701,16 @@ export class Scene {
         const i = y * b.w + x;
         const v = d[i];
         if (v === BG) continue;
-        if (mask[i] === 2) {
-          // cuarto de las escaleras: su propia bombilla (con el mismo interruptor) y la luz tibia de arriba
+        if (mask[i] >= 2) {
+          // cuarto de las escaleras y despensa: su propia bombilla (con el mismo interruptor)
+          const up = mask[i] === 3;
+          const bx2 = up ? lx3 : lx2;
+          const by2 = up ? ly3 : ly2;
           let r2 = (v & 255) * (1 - dark);
           let g2 = ((v >>> 8) & 255) * (1 - dark);
           let b2 = ((v >>> 16) & 255) * (1 - dark * 0.9);
           if (on) {
-            const dd = Math.hypot(x - lx2, (y - ly2 - 26) * 0.9);
+            const dd = Math.hypot(x - bx2, (y - by2 - 26) * 0.9);
             if (dd < 96) {
               const f = (Math.floor((1 - dd / 96) ** 1.6 * 6 + bayer(x, y)) / 6) * flicker;
               r2 += (v & 255) * f * 1.1 + 40 * f;
@@ -3568,7 +3718,7 @@ export class Scene {
               b2 += ((v >>> 16) & 255) * f * 0.6 + 8 * f;
             }
           }
-          const dist2 = Math.hypot(x - sx2, (y - sy2 - 34) * 0.8);
+          const dist2 = up ? 999 : Math.hypot(x - sx2, (y - sy2 - 34) * 0.8);
           if (dist2 < 60) {
             const f = (Math.floor((1 - dist2 / 60) ** 1.5 * 5 + bayer(x, y)) / 5) * 0.6;
             r2 += (v & 255) * f * 0.9 + 34 * f;
@@ -3622,10 +3772,11 @@ export class Scene {
 
   // Dónde está la bombilla en la pantalla (se mece colgando de su cable).
   bulbScreen(which = 1) {
-    const B = which === 2 ? BULB2 : BULB;
-    const lamp = which === 2 ? this.lamp2 : this.lamp;
-    const [cx, cy] = proj(B.x, B.y, 72);
-    const L = 72 - B.z;
+    const B = which === 3 ? BULB3 : which === 2 ? BULB2 : BULB;
+    const lamp = which === 3 ? this.lamp3 : which === 2 ? this.lamp2 : this.lamp;
+    const top = which === 3 ? UP + 72 : 72;
+    const [cx, cy] = proj(B.x, B.y, top);
+    const L = top - B.z;
     return [cx + Math.sin(lamp.ang) * L, cy + Math.cos(lamp.ang) * L];
   }
 
@@ -3687,22 +3838,30 @@ export class Scene {
     const w = 2 * (ly - OY);
     const x = (w + u) / 2;
     const y = (w - u) / 2;
-    const inR1 = x > 1 && x < 95 && y > 1 && y < 95;
-    const inR2 = x > 1 && x < 95 && y > 97 && y < 191;
-    if (!inR1 && !inR2) return;
+    // si estás mirando la despensa, el piso que tocas es el de arriba
+    const wu = 2 * (ly - OY + UP);
+    const xu = (wu + u) / 2;
+    const yu = (wu - u) / 2;
+    const inR3 = this.showUpper && xu > 1 && xu < 95 && yu > 1 && yu < 95;
+    const inR1 = !inR3 && x > 1 && x < 95 && y > 1 && y < 95;
+    const inR2 = !inR3 && x > 1 && x < 95 && y > 97 && y < 191;
+    if (!inR1 && !inR2 && !inR3) return;
     this.env("knock", 0.5);
     for (let i = 0; i < 3; i++) this.spawn("sound", lx - 2 + i * 2, ly - 1);
     this.spawn("puff", lx, ly);
     this.lastInteraction = t;
     // un ruido en su mismo cuarto no le llama la atención; solo los del cuarto de al lado
-    if ((inR2 ? 2 : 1) === roomOf(ch)) return;
+    // (al lado: el sótano con el de las escaleras, y el de las escaleras con la despensa)
+    const tapRoom = inR3 ? 3 : inR2 ? 2 : 1;
+    const here = roomOf(ch);
+    if (tapRoom === here || Math.abs(tapRoom - here) !== 1) return;
     // si no se puede mover (amarrado, en el microondas, en tu mano…), solo se pregunta qué fue
     this.emote = { name: "q", color: col("#ffd36b"), start: t, until: t + 1.6 };
     this.sfx("curious");
     if (this.toss || ACTIVITIES[this.activity]?.keep || this.mode === "work" || this.gift) return;
-    let target = { x: clamp(x, 6, 90), y: inR2 ? clamp(y, 102, 186) : clamp(y, 6, 90) };
+    let target = inR3 ? { x: clamp(xu, 6, 90), y: clamp(yu, 6, 90), level: 1 } : { x: clamp(x, 6, 90), y: inR2 ? clamp(y, 102, 186) : clamp(y, 6, 90) };
     let label = "investigando un ruido";
-    if (roomOf(target) !== roomOf(ch) && !this.doorOpen) {
+    if ((tapRoom === 1 || here === 1) && !this.doorOpen) {
       // la puerta está cerrada: se acerca a escuchar
       target = roomOf(ch) === 1 ? { ...DOOR_IN } : { ...DOOR_OUT };
       label = "escuchando tras la puerta";
@@ -3711,6 +3870,7 @@ export class Scene {
     const going = this.mode === "life" && this.activity === "inspect" && ch.spot === "inspect" && !ch.arrived && ch.path.length;
     SPOTS.inspect.x = target.x;
     SPOTS.inspect.y = target.y;
+    SPOTS.inspect.level = target.level;
     ACTIVITIES.inspect.label = label;
     if (going) return; // el camino termina en este mismo lugar (SPOTS.inspect), que ya se movió
     this.mode = "life";
@@ -3791,8 +3951,8 @@ export class Scene {
   }
 
   drawBulb(b, which = 1) {
-    const B = which === 2 ? BULB2 : BULB;
-    const [cx, cy] = proj(B.x, B.y, 72);
+    const B = which === 3 ? BULB3 : which === 2 ? BULB2 : BULB;
+    const [cx, cy] = proj(B.x, B.y, which === 3 ? UP + 72 : 72);
     const [bx, by] = this.bulbScreen(which);
     const n = Math.ceil(Math.hypot(bx - cx, by - cy));
     for (let i = 0; i < n - 2; i++) b.set(lerp(cx, bx, i / n), lerp(cy, by, i / n), col("#151515"));
