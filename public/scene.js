@@ -762,17 +762,18 @@ const SPOTS = {
   mourn: { x: 50, y: 56, z: 0, pose: "kneel", view: "front" }, // se mueve a donde quedó la cucaracha
   micro: { x: 15, y: 55, z: 0, pose: "stand", view: "back" }, // delante del microondas (adentro no se ve)
   vr: { x: 75, y: 8.5, z: 0, pose: "sit", view: "front" },
-  center2: { x: 40, y: 132, z: 0, pose: "stand", view: "front" }, // en el cuarto de las escaleras
-  stairs: { x: 26, y: 160, z: 0, pose: "sit", view: "back" }, // sentado mirando hacia arriba de la escalera // sentado en el piso con la espalda pegada al radiador
+  center2: { x: 52, y: 142, z: 0, pose: "stand", view: "front" }, // en el cuarto de las escaleras
+  stairs: { x: 26, y: 182, z: 0, pose: "sit", view: "back" }, // sentado mirando hacia arriba de la escalera
 };
 const BOWL = { x: 23, y: 37 }; // plato de perro con agua
+const SWITCH = { y: 55, z: 31 }; // interruptor de la luz, en la pared izquierda arriba del microondas
 // El otro cuarto: el sótano sigue hacia abajo a la izquierda, con las escaleras para subir.
 // Se comparte la pared y = 96, con una puerta al medio.
-const ROOM2 = { x0: 0, x1: 70, y0: 96, y1: 170 };
+const ROOM2 = { x0: 0, x1: 96, y0: 96, y1: 192 }; // del mismo tamaño que el sótano
 const DOOR = { x0: 44, x1: 56, h: 28 };
 const DOOR_IN = { x: 50, y: 90 }; // delante de la puerta, en su cuarto
 const DOOR_OUT = { x: 50, y: 103 }; // delante de la puerta, en el cuarto de las escaleras
-const STAIR_LIGHT = { x: 1, y: 104, z: 62 }; // luz que se cuela bajo la puerta de arriba de la escalera
+const STAIR_LIGHT = { x: 1, y: 128, z: 62 }; // luz que se cuela bajo la puerta de arriba de la escalera
 const roomOf = (p) => (p.y > 96 ? 2 : 1);
 // dónde gotean los tubos (uniones del tubo de la pared izquierda y el tubo de arriba a la derecha)
 const DRIPS = [
@@ -886,7 +887,8 @@ export class Scene {
     this.nudge = { x: 0, y: 0, vx: 0, vy: 0 }; // empujoncito visual (golpes y caricias)
     this.push = null; // empujón de verdad por el piso (golpes)
     this.lamp = { ang: 0, av: 0 }; // la bombilla se mece si la tocas
-    this.lampOnUntil = 0; // sin energía, tocarla la prende un minuto
+    this.lampOnUntil = 0; // sin energía, el interruptor la prende un minuto
+    this.lightSwitch = true; // el interruptor de la pared (encendido / apagado)
     this.bee = { x: 30, y: 60, z: 40, tx: 50, ty: 40, tz: 35, mode: "wander", nextTarget: 0, nextSting: 90 + Math.random() * 120, until: 0 };
     this.lastSting = -1e9;
     this.lastSquash = -1e9;
@@ -1443,8 +1445,8 @@ export class Scene {
     const camTo = ch.y > 106 ? 1 : 0; // (asomarse por la puerta no mueve la cámara)
     this.cam += (camTo - this.cam) * (1 - Math.exp(-3 * dt));
     if (Math.abs(camTo - this.cam) < 0.002) this.cam = camTo;
-    OX = lerp(116, 214, this.cam);
-    OY = lerp(100, 64, this.cam);
+    OX = lerp(116, 212, this.cam);
+    OY = lerp(100, 52, this.cam);
     this.updateBee(dt, doing);
     this.updateGift();
     this.bruise = Math.max(0, this.bruise - dt / 600); // sana en unos 10 minutos
@@ -1564,7 +1566,7 @@ export class Scene {
     if (this.flicker || t < this.nextFlicker) return;
     const [gmin, gmax] = this.flickerGap();
     this.nextFlicker = t + gmin + Math.random() * (gmax - gmin);
-    if (this.offDuty && t >= this.lampOnUntil) return;
+    if (this.lightLevel() === 0 && !this.flicker) return; // apagada: no parpadea
     this.startFlicker(doing);
   }
 
@@ -1590,6 +1592,7 @@ export class Scene {
 
   // Qué tan prendida está la bombilla ahora (1 = normal, 0 = apagada).
   lightLevel() {
+    if (!this.lightSwitch) return 0;
     if (this.offDuty && this.t >= this.lampOnUntil) return 0;
     const f = this.flicker;
     if (!f) return 1;
@@ -1755,7 +1758,7 @@ export class Scene {
   // ¿Este dedo está tocando algo de la escena? (para que el zoom no mueva la vista mientras tanto)
   ownsPointer(id) {
     const p = this.touches.get(id);
-    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.door || p.grabbed));
+    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.door || p.lightSw || p.grabbed));
   }
 
   listenTouches(canvas) {
@@ -1764,14 +1767,15 @@ export class Scene {
       const multi = this.touches.size > 0;
       const cx = e.clientX;
       const cy = e.clientY;
-      const padlock = this.padlockAt(cx, cy);
-      const lamp = !padlock && this.lampAt(cx, cy);
+      const lightSw = this.switchAt(cx, cy);
+      const padlock = !lightSw && this.padlockAt(cx, cy);
+      const lamp = !padlock && !lightSw && this.lampAt(cx, cy);
       const micro = !lamp && this.activity === "micro" && this.ch.spot === "micro" && this.microAt(...this.toLow(cx, cy));
       const collarEnd = !padlock && !lamp && !micro && this.collarAt(cx, cy);
       const on = !lamp && !micro && !collarEnd && this.hitTest(cx, cy);
       const roach = !lamp && !micro && !on && this.roachAt(cx, cy);
       const door = !lamp && !micro && !on && !roach && !padlock && !collarEnd && this.doorAt(cx, cy);
-      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock, lamp, micro, roach, padlock, collarEnd, door, multi, grabbed: false };
+      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock && !lightSw, lamp, micro, roach, padlock, collarEnd, door, lightSw, multi, grabbed: false };
       this.touches.set(e.pointerId, p);
       if (multi) {
         // dos dedos = zoom: si lo tenías tomado, lo suelta
@@ -1783,7 +1787,7 @@ export class Scene {
         }
       } else if (p.collarEnd) {
         this.dragCollar(cx, cy, true);
-      } else if (p.lamp || p.micro || p.roach || p.padlock || p.door) {
+      } else if (p.lamp || p.micro || p.roach || p.padlock || p.door || p.lightSw) {
         // se resuelve al levantar el dedo
       } else if (!p.on && this.canGrabChain()) {
         // tocar la cadena: la tomas con el dedo y él queda colgando de la cadena
@@ -1821,6 +1825,7 @@ export class Scene {
       if (p.chain) return this.releaseChain();
       if (p.collarEnd) return (this.endGrip = null);
       const quick = e.type === "pointerup" && !p.moved && !p.multi && performance.now() - p.t0 < 350;
+      if (quick && p.lightSw) return this.flipSwitch();
       if (quick && p.padlock) return this.unlock();
       if (quick && p.door) return this.toggleDoor();
       if (quick && p.lamp) return this.touchLamp(e.clientX, e.clientY);
@@ -2272,7 +2277,7 @@ export class Scene {
   keepInRoom(ts) {
     const ch = this.ch;
     if (!ts.room) ts.room = roomOf(ch); // mientras lo tienes o vuela, no atraviesa la pared al otro cuarto
-    const R = ts.room === 2 ? { x: [5, 65], y: [101, 165] } : { x: [5, 91], y: [5, 91] };
+    const R = ts.room === 2 ? { x: [5, 91], y: [101, 187] } : { x: [5, 91], y: [5, 91] };
     for (const [k, v] of [["x", "vx"], ["y", "vy"]]) {
       const lo = R[k][0];
       const hi = R[k][1];
@@ -2565,7 +2570,7 @@ export class Scene {
     fillY(b, R.y1, -4, 0, -6, 72, () => edge);
     fillTop(b, -4, R.y0, 0, R.y1, 72, () => cap);
     // puerta chica arriba de la escalera, con luz que se cuela por debajo
-    fillX(b, 0, 99, 111, 58, 72, (X, y, z) => (z < 59 ? col("#ffd27a") : Math.abs(y - 105) < 0.6 ? col("#2a1d12") : col("#4a3322")));
+    fillX(b, 0, 122, 134, 58, 72, (X, y, z) => (z < 59 ? col("#ffd27a") : Math.abs(y - 128) < 0.6 ? col("#2a1d12") : col("#4a3322")));
     // piso
     const base = col("#333333");
     const light = col("#383838");
@@ -2609,7 +2614,7 @@ export class Scene {
   // Escalera de madera junto a la pared, subiendo hacia atrás
   drawStairs(b) {
     const wood = M("#5e4229", { rim: "#8a6a48" });
-    for (let k = 9; k >= 0; k--) box(b, 0, 166 - 6 * (k + 1), 0, 16, 6, 6 * (k + 1), wood);
+    for (let k = 9; k >= 0; k--) box(b, 0, 190 - 6 * (k + 1), 0, 16, 6, 6 * (k + 1), wood);
   }
 
   drawWalls(b) {
@@ -2681,6 +2686,14 @@ export class Scene {
       const ink = art[r]?.[c];
       if (ink) return col(ink);
       return hash(px, py) > 0.9 ? col("#dcd7c8") : col("#ebe7db");
+    });
+    // Interruptor de la luz (palanquita arriba = prendida)
+    fillX(b, 0, SWITCH.y - 2.5, SWITCH.y + 2.5, SWITCH.z - 3.5, SWITCH.z + 3.5, (X, y, z) => {
+      const onUp = this.lightSwitch && !(this.offDuty && this.t >= this.lampOnUntil);
+      const lever = Math.abs(y - SWITCH.y) < 1 && (onUp ? z > SWITCH.z - 0.5 && z < SWITCH.z + 2.4 : z < SWITCH.z + 0.5 && z > SWITCH.z - 2.4);
+      if (lever) return col("#fbf8ee");
+      if (Math.abs(y - SWITCH.y) < 1.2 && Math.abs(z - SWITCH.z) < 2.6) return col("#4c4a44");
+      return Math.abs(y - SWITCH.y) > 2 || Math.abs(z - SWITCH.z) > 3 ? col("#8f8b80") : col("#d2cdbf");
     });
     // Mancha de humedad
     fillX(b, 0, 52, 64, 0, 12, (X, y, z) => (Math.hypot((y - 58) / 6, z / 12) < 1 ? col("#232323") : 0));
@@ -3399,6 +3412,31 @@ export class Scene {
     }
   }
 
+  // El interruptor de la luz, en la pared izquierda arriba del microondas.
+  switchAt(cx, cy) {
+    const [x, y] = this.toLow(cx, cy);
+    const [sx, sy] = proj(0, SWITCH.y, SWITCH.z);
+    return Math.hypot(x - sx, y - sy) < 6;
+  }
+
+  // Apagar y prender la luz. Sin energía, prenderla dura solo un minuto.
+  flipSwitch() {
+    const t = this.t;
+    this.env("clunk", 0.3);
+    this.voice?.fx("tick", 1);
+    if (this.offDuty) {
+      // sin energía: la prende un minuto (o la apaga si ya estaba prendida)
+      if (this.lightSwitch && t < this.lampOnUntil) this.lampOnUntil = 0;
+      else (this.lightSwitch = true), (this.lampOnUntil = t + 60);
+    } else this.lightSwitch = !this.lightSwitch;
+    if (this.lightLevel() > 0) {
+      this.startFlicker(null, true);
+      this.emote = { name: "bang", color: col("#ffd36b"), start: t, until: t + 1.2 };
+      this.quip("surprise", true);
+    } else this.quip("sad", true);
+    this.lastInteraction = t;
+  }
+
   // Dónde está la bombilla en la pantalla (se mece colgando de su cable).
   bulbScreen() {
     const [cx, cy] = proj(BULB.x, BULB.y, 72);
@@ -3512,15 +3550,7 @@ export class Scene {
     for (let i = 0; i < 7; i++) this.spawn("spark2", bx, by);
     this.sfx("zap");
     navigator.vibrate?.(8);
-    if (this.offDuty) {
-      const wasOff = t >= this.lampOnUntil;
-      this.lampOnUntil = t + 60;
-      if (wasOff) {
-        this.emote = { name: "bang", color: col("#ffd36b"), start: t, until: t + 1.2 };
-        this.quip("surprise", true);
-      }
-    }
-    this.startFlicker(null, true);
+    if (this.lightLevel() > 0) this.startFlicker(null, true);
     this.lastInteraction = t;
   }
 
