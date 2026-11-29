@@ -1030,7 +1030,9 @@ export class Scene {
     this.nextIdea = 0;
     this.nextDust = 0;
     // La cucaracha mascota
-    this.roach = { x: 62, y: 70, tx: 62, ty: 70, wait: 2, frame: 0, dir: 1 };
+    this.roach = { x: 62, y: 70, tx: 62, ty: 70, wait: 2, frame: 0, dir: 1, path: [] };
+    // Una rata que vive en el cuarto de las escaleras (y se cruza si la puerta está abierta)
+    this.rat = { x: 70, y: 150, tx: 70, ty: 150, wait: 1, frame: 0, dir: 1, path: [], fleeUntil: 0 };
 
     this.buildStatic();
     this.wallArt = makeWallArt(28, 20);
@@ -1229,7 +1231,7 @@ export class Scene {
       return h >= 23 || h < 7;
     })();
     // sin su cucaracha (si la aplastaron) no puede jugar con ella
-    let options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || !this.roach?.dead);
+    let options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || (!this.roach?.dead && (this.roach?.y ?? 0) <= 96));
     // las cosas de los otros cuartos (de noche no: duerme en su esquina del primer cuarto)
     const room2 = night ? [] : this.offDuty ? [["corner2", 1]] : [["stairs", 2], ["explore", 1], ["corner2", 0.5], ["crate_sit", 1.5], ["peek", 1.5]];
     const room3 = night || this.offDuty ? [] : [["pantry_eat", 1.2], ["pantry_look", 1.2], ["explore3", 0.6]];
@@ -1544,15 +1546,23 @@ export class Scene {
     }
     if ((doing === "draw" || this.mode === "work") && ch.arrived && Math.random() < dt * 0.8) this.spawn("spark", this.head.x + 11, this.head.y + 16); // en la punta del crayón
     // Polvo flotando en la luz de la bombilla (no si está apagada)
-    if (this.lightLevel() > 0 && t > this.nextDust) {
-      const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * 14;
-      const [dx, dy] = proj(BULB.x + Math.cos(a) * r, BULB.y + Math.sin(a) * r, 8 + Math.random() * 40);
-      this.spawn("dust", dx, dy);
+    if (t > this.nextDust) {
+      // polvo flotando bajo cada bombilla prendida (la de la despensa, solo si la estás mirando)
+      const bulbs = [];
+      if (this.lightLevel(1) > 0 && !this.showUpper) bulbs.push([BULB, 0]);
+      if (this.lightLevel(2) > 0) bulbs.push([BULB2, 0]);
+      if (this.lightLevel(2) > 0 && this.showUpper) bulbs.push([BULB3, UP]);
+      for (const [B, z0] of bulbs) {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * 14;
+        const [dx, dy] = proj(B.x + Math.cos(a) * r, B.y + Math.sin(a) * r, z0 + 8 + Math.random() * 40);
+        this.spawn("dust", dx, dy);
+      }
       this.nextDust = t + (doing === "dust" ? 0.08 : 0.22);
     }
 
     this.updateRoach(dt, doing);
+    this.updateRat(dt);
     // cuando él cambia de cuarto, la app mueve la vista para allá
     const room = ch.level ? 3 : ch.y > 106 ? 2 : 1; // (asomarse por la puerta no cuenta)
     if (room !== this.camRoom) {
@@ -1684,7 +1694,7 @@ export class Scene {
     if (this.flicker || t < this.nextFlicker) return;
     const [gmin, gmax] = this.flickerGap();
     this.nextFlicker = t + gmin + Math.random() * (gmax - gmin);
-    if (this.lightLevel() === 0 && !this.flicker) return; // apagada: no parpadea
+    if (this.lightLevel(1) === 0 && this.lightLevel(2) === 0 && !this.flicker) return; // apagadas: no parpadean
     this.startFlicker(doing);
   }
 
@@ -1709,9 +1719,12 @@ export class Scene {
   }
 
   // Qué tan prendida está la bombilla ahora (1 = normal, 0 = apagada).
-  lightLevel() {
-    if (!this.lightSwitch) return 0;
-    if (this.offDuty && this.t >= this.lampOnUntil) return 0;
+  // room 1: el sótano (tiene el interruptor); los otros cuartos tienen su luz siempre prendida
+  lightLevel(room = 1) {
+    if (room === 1) {
+      if (!this.lightSwitch) return 0;
+      if (this.offDuty && this.t >= this.lampOnUntil) return 0;
+    } else if (this.offDuty) return 0;
     const f = this.flicker;
     if (!f) return 1;
     const step = f.steps.find((s) => this.t >= s.from && this.t < s.to);
@@ -1732,10 +1745,11 @@ export class Scene {
     const be = this.bee;
     const ch = this.ch;
     const hidden = ACTIVITIES[this.activity]?.hidden && ch.spot === this.activity;
-    const canSting = !this.toss && !hidden && !ACTIVITIES[doing]?.sleep && this.head.x > -100 && roomOf(ch) === 1;
+    const canSting = !this.toss && !hidden && !ACTIVITIES[doing]?.sleep && this.head.x > -100 && roomOf(ch) === (be.y > 96 ? 2 : 1);
     if (be.mode === "wander" && t > be.nextSting && canSting) be.mode = "attack";
     if (be.mode === "attack" && !canSting) (be.mode = "wander"), (be.nextSting = t + 30);
     if (be.mode === "attack") {
+      be.via = null;
       // vuela a su cabeza
       [be.tx, be.ty, be.tz] = [ch.x, ch.y, (ch.z || 0) + 22];
       if (Math.hypot(be.x - be.tx, be.y - be.ty, be.z - be.tz) < 3) {
@@ -1753,11 +1767,21 @@ export class Scene {
     } else if (t > be.nextTarget || (be.mode === "flee" && t > be.until)) {
       be.mode = "wander";
       be.nextTarget = t + 2 + Math.random() * 3;
-      [be.tx, be.ty, be.tz] = [8 + Math.random() * 80, 8 + Math.random() * 80, 14 + Math.random() * 40];
+      const here = be.y > 96 ? 2 : 1;
+      const room = this.doorOpen && Math.random() < 0.2 ? 3 - here : here;
+      if (room !== here) {
+        // pasa por la puerta (bajito) y sigue al otro cuarto
+        be.via = room === 2 ? [{ x: 50, y: 92, z: 14 }, { x: 50, y: 102, z: 14 }] : [{ x: 50, y: 102, z: 14 }, { x: 50, y: 92, z: 14 }];
+        be.nextTarget = t + 8;
+      }
+      [be.tx, be.ty, be.tz] = room === 2 ? [24 + Math.random() * 64, 104 + Math.random() * 80, 14 + Math.random() * 40] : [8 + Math.random() * 80, 8 + Math.random() * 80, 14 + Math.random() * 40];
     }
-    const dx = be.tx - be.x;
-    const dy = be.ty - be.y;
-    const dz = be.tz - be.z;
+    // si va cruzando la puerta, primero pasa por ella
+    const goal = be.via?.length ? be.via[0] : { x: be.tx, y: be.ty, z: be.tz };
+    if (be.via?.length && Math.hypot(be.x - goal.x, be.y - goal.y, be.z - goal.z) < 2) be.via.shift();
+    const dx = goal.x - be.x;
+    const dy = goal.y - be.y;
+    const dz = goal.z - be.z;
     const d = Math.hypot(dx, dy, dz) || 1;
     const sp = (be.mode === "attack" ? 34 : 16) * dt;
     const wig = Math.sin(t * 9) * 0.6;
@@ -1766,7 +1790,24 @@ export class Scene {
     be.z += (dz / d) * Math.min(sp, d) + Math.sin(t * 13) * 0.4;
   }
 
+  beeAt(cx, cy) {
+    const be = this.bee;
+    const [x, y] = this.toLow(cx, cy);
+    const [bx, by] = proj(be.x, be.y, be.z);
+    return Math.hypot(x - bx, y - by) < 5;
+  }
+
+  shooBee() {
+    const be = this.bee;
+    this.env("bzz", 1.6);
+    be.mode = "flee";
+    be.until = this.t + 2;
+    be.via = null;
+    [be.tx, be.ty, be.tz] = [clamp(be.x + (Math.random() - 0.5) * 60, 8, 88), clamp(be.y + (Math.random() - 0.5) * 60, be.y > 96 ? 104 : 8, be.y > 96 ? 184 : 88), 55];
+  }
+
   drawBee(b) {
+    if (this.showUpper && this.bee.y <= 96) return; // mirando la despensa, el sótano de abajo no se ve
     const be = this.bee;
     const [x, y] = proj(be.x, be.y, be.z);
     const [sx, sy] = proj(be.x, be.y, 0);
@@ -1779,6 +1820,83 @@ export class Scene {
   }
 
   // La cucaracha camina despacio por el piso; si él juega con ella, se queda cerca.
+  // Para los animales: un punto al azar en un cuarto, y cómo llegar ahí (por la puerta si es el otro cuarto)
+  animalTarget(a, room) {
+    const t = room === 2 ? { x: 24 + Math.random() * 64, y: 104 + Math.random() * 80 } : { x: 14 + Math.random() * 74, y: 18 + Math.random() * 70 };
+    const from = a.y > 96 ? 2 : 1;
+    a.path = from === room ? [] : from === 1 ? [{ ...DOOR_IN }, { ...DOOR_OUT }] : [{ ...DOOR_OUT }, { ...DOOR_IN }];
+    a.path.push(t);
+    [a.tx, a.ty] = [a.path[0].x, a.path[0].y];
+  }
+
+  // Camina por su cuarto, a veces se queda quieta; con la puerta abierta, a veces se cruza al otro.
+  moveAnimal(a, dt, speed, pause) {
+    a.frame += dt * 10;
+    if (a.wait > 0) return void (a.wait -= dt);
+    const dx = a.tx - a.x;
+    const dy = a.ty - a.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.5) {
+      if (a.path.length > 1) {
+        a.path.shift();
+        [a.tx, a.ty] = [a.path[0].x, a.path[0].y];
+        return;
+      }
+      a.wait = pause();
+      const here = a.y > 96 ? 2 : 1;
+      this.animalTarget(a, this.doorOpen && Math.random() < 0.2 ? 3 - here : here);
+      return;
+    }
+    const step = Math.min(dist, speed * dt);
+    a.x += (dx / dist) * step;
+    a.y += (dy / dist) * step;
+    a.dir = dx - dy < 0 ? -1 : 1;
+  }
+
+  ratAt(cx, cy) {
+    const r = this.rat;
+    const [x, y] = this.toLow(cx, cy);
+    const [rx, ry] = proj(r.x, r.y, 0);
+    return Math.hypot(x - rx, y - (ry - 1)) < 5;
+  }
+
+  // La tocas: chilla y sale corriendo
+  scareRat() {
+    const r = this.rat;
+    this.env("squeak");
+    r.fleeUntil = this.t + 1.5;
+    r.wait = 0;
+    this.animalTarget(r, r.y > 96 ? 2 : 1);
+    this.lastInteraction = this.t;
+  }
+
+  updateRat(dt) {
+    const r = this.rat;
+    const fleeing = this.t < r.fleeUntil;
+    this.moveAnimal(r, dt, fleeing ? 30 : 12, () => 0.8 + Math.random() * 3);
+    // a veces olfatea quieta
+    if (r.wait > 0 && Math.random() < dt * 0.4) r.sniff = this.t + 0.4;
+  }
+
+  drawRat(b) {
+    const r = this.rat;
+    const [x, y] = proj(r.x, r.y, 0);
+    const X = Math.round(x);
+    const Y = Math.round(y);
+    const d = r.dir;
+    const fur = col("#6a5a4e");
+    const dark = col("#4a3e36");
+    const run = Math.floor(r.frame) % 2;
+    // cuerpo, cabeza, oreja, ojo, nariz y cola larga
+    for (let i = -3; i <= 2; i++) b.set(X + i * d, Y - 1, fur), b.set(X + i * d, Y - 2, i > -3 && i < 2 ? dark : fur);
+    b.set(X + 3 * d, Y - 1, fur), b.set(X + 4 * d, Y - 1, fur), b.set(X + 3 * d, Y - 2, fur);
+    b.set(X + 2 * d, Y - 3, col("#d99a9a")); // oreja
+    b.set(X + 4 * d, Y - 2, col("#111111")); // ojo
+    b.set(X + 5 * d, Y - 1 - (this.t < (r.sniff || 0) && Math.floor(this.t * 20) % 2 ? 1 : 0), col("#d99a9a")); // nariz que olfatea
+    for (let i = 4; i <= 8; i++) b.set(X - i * d, Y - 1 + (i > 6 ? 1 : 0), col("#c99a8a")); // cola
+    b.set(X - 1 * d + (run ? 1 : 0), Y, dark), b.set(X + 2 * d - (run ? 1 : 0), Y, dark); // patitas
+  }
+
   roachAt(cx, cy) {
     const r = this.roach;
     if (r.dead) return false;
@@ -1804,7 +1922,7 @@ export class Scene {
     if (r.dead) {
       if (this.t < r.respawnAt) return;
       // sale una cucaracha nueva de debajo del radiador y se queda en su lugar
-      Object.assign(r, { dead: null, x: 74, y: 3, tx: 68, ty: 22, wait: 0, frame: 0, dir: -1 });
+      Object.assign(r, { dead: null, x: 74, y: 3, tx: 68, ty: 22, wait: 0, frame: 0, dir: -1, path: [{ x: 68, y: 22 }] });
       this.lastNewRoach = this.t;
       if (this.mode === "life" && !ACTIVITIES[this.activity]?.sleep && !ACTIVITIES[this.activity]?.hidden) {
         this.emote = { name: "heart", color: col("#ff6b8a"), start: this.t, until: this.t + 2 };
@@ -1812,12 +1930,13 @@ export class Scene {
       }
       return;
     }
+    const near = doing === "roach" && r.y <= 96;
+    if (!near) return this.moveAnimal(r, dt, 5, () => 1 + Math.random() * 4);
     r.frame += dt * 10;
     if (r.wait > 0) {
       r.wait -= dt;
       return;
     }
-    const near = doing === "roach";
     const dx = r.tx - r.x;
     const dy = r.ty - r.y;
     const dist = Math.hypot(dx, dy);
@@ -1892,7 +2011,7 @@ export class Scene {
   // ¿Este dedo está tocando algo de la escena? (para que el zoom no mueva la vista mientras tanto)
   ownsPointer(id) {
     const p = this.touches.get(id);
-    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.door || p.lightSw || p.grabbed));
+    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.door || p.lightSw || p.rat || p.bee || p.grabbed));
   }
 
   listenTouches(canvas) {
@@ -1908,9 +2027,11 @@ export class Scene {
       const collarEnd = !padlock && !lamp && !micro && this.collarAt(cx, cy);
       const on = !lamp && !micro && !collarEnd && this.hitTest(cx, cy);
       const roach = !lamp && !micro && !on && this.roachAt(cx, cy);
-      const door = !lamp && !micro && !on && !roach && !padlock && !collarEnd && this.doorAt(cx, cy);
-      const empty = !lamp && !micro && !on && !roach && !padlock && !collarEnd && !door && !lightSw && !(this.canGrabChain() && this.chainAt(cx, cy) >= 0);
-      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock && !lightSw, lamp, micro, roach, padlock, collarEnd, door, lightSw, empty, multi, grabbed: false };
+      const rat = !lamp && !micro && !on && !roach && this.ratAt(cx, cy);
+      const bee = !lamp && !micro && !on && !roach && !rat && this.beeAt(cx, cy);
+      const door = !lamp && !micro && !on && !roach && !rat && !bee && !padlock && !collarEnd && this.doorAt(cx, cy);
+      const empty = !lamp && !micro && !on && !roach && !rat && !bee && !padlock && !collarEnd && !door && !lightSw && !(this.canGrabChain() && this.chainAt(cx, cy) >= 0);
+      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock && !lightSw, lamp, micro, roach, padlock, collarEnd, door, lightSw, empty, rat, bee, multi, grabbed: false };
       this.touches.set(e.pointerId, p);
       if (multi) {
         // dos dedos = zoom: si lo tenías tomado, lo suelta
@@ -1922,7 +2043,7 @@ export class Scene {
         }
       } else if (p.collarEnd) {
         this.dragCollar(cx, cy, true);
-      } else if (p.lamp || p.micro || p.roach || p.padlock || p.door || p.lightSw) {
+      } else if (p.lamp || p.micro || p.roach || p.padlock || p.door || p.lightSw || p.rat || p.bee) {
         // se resuelve al levantar el dedo
       } else if (!p.on && this.canGrabChain()) {
         // tocar la cadena: la tomas con el dedo y él queda colgando de la cadena
@@ -1963,6 +2084,8 @@ export class Scene {
       if (p.collarEnd) return (this.endGrip = null);
       const quick = e.type === "pointerup" && !p.moved && !p.multi && performance.now() - p.t0 < 350;
       if (quick && p.lightSw) return this.flipSwitch();
+      if (quick && p.rat) return this.scareRat();
+      if (quick && p.bee) return this.shooBee();
       if (quick && p.padlock) return this.unlock();
       if (quick && p.door) return this.toggleDoor();
       if (quick && p.lamp) return this.touchLamp(e.clientX, e.clientY, p.lamp);
@@ -2374,9 +2497,13 @@ export class Scene {
         ts.until = t + 0.4;
         this.puff();
       } else {
-        // soft o shake: listo, vuelve a lo que estaba haciendo
+        // soft o shake: listo. Lo sacaste de lo que hacía: deja eso y busca otra cosa para hacer
         this.toss = null;
         ch.z = 0;
+        if (this.mode === "life") {
+          this.activity = this.pickActivity();
+          this.activityUntil = this.activityDuration(this.activity);
+        }
         const target = this.mode === "work" ? "drawing" : this.mode === "attend" ? "center" : ACTIVITIES[this.activity].spot;
         ch.spot = null;
         this.goTo(target);
@@ -2674,7 +2801,8 @@ export class Scene {
     const showUpper = look === 3 || (where === 3 && !this.zoomed);
     this.showUpper = showUpper;
     const items = this.furnitureItems();
-    items.push({ depth: this.roach.x + this.roach.y, draw: () => this.drawRoach(b) });
+    if (this.roach.y <= 96) items.push({ depth: this.roach.x + this.roach.y, draw: () => this.drawRoach(b) });
+    if (this.rat.y <= 96) items.push({ depth: this.rat.x + this.rat.y, draw: () => this.drawRat(b) });
     // buceando, su cabeza queda encima del plato (se dibuja después del plato)
     const diving = this.ch.seat?.pose === "dive" && this.ch.sitT > 0.5 && !this.toss;
     if (where === 1) items.push({ depth: diving ? BOWL.x + BOWL.y + 0.5 : this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
@@ -2724,12 +2852,26 @@ export class Scene {
     const base = col("#333333");
     const light = col("#383838");
     const seam = col("#2a2a2a");
+    const stain = col("#2c2c2c");
+    const grime = col("#262624");
     fillTop(b, R.x0, R.y0, R.x1, R.y1, 0, (x, y, z, px, py) => {
       let c = hash(px, py) > 0.92 ? light : base;
-      if (x % 32 < 0.6 && x > 1) c = seam;
-      if (x < 2.5) c = tweak(c, -0.3);
+      if ((x % 32 < 0.6 && x > 1) || (y % 32 < 0.6 && y > 97)) c = seam;
+      // manchas, mugre y un charco viejo
+      if (Math.hypot((x - 60) / 9, (y - 120) / 5) < 1 || Math.hypot((x - 34) / 6, (y - 168) / 4) < 1 || Math.hypot((x - 80) / 5, (y - 182) / 3) < 1) c = stain;
+      if (hash(Math.floor(x / 3), Math.floor(y / 3)) > 0.93) c = grime;
+      if (Math.hypot((x - 48) / 7, (y - 176) / 3.5) < 1) c = col("#1f2428");
+      if (x < 2.5 || y < 98.5) c = tweak(c, -0.3);
       return c;
     });
+    // basuritas: papeles, una botella tirada, aserrín
+    fillTop(b, 30, 112, 37, 118, 0.2, (x, y, z, px, py) => (hash(px, py) > 0.75 ? col("#bdb8ab") : col("#d8d2c2")));
+    fillTop(b, 64, 150, 69, 154, 0.2, () => col("#c9c4b4"));
+    box(b, 72, 132, 0, 5, 1.6, 1.6, M("#2e6b3a"));
+    for (let i = 0; i < 14; i++) {
+      const [px, py] = proj(20 + hash(i, 5) * 70, 100 + hash(i, 9) * 88, 0);
+      b.set(px, py, col(i % 3 ? "#5a4a3a" : "#8a7a60"));
+    }
     fillX(b, R.x1, R.y0, R.y1, -6, 0, () => col("#202020"));
     fillY(b, R.y1, R.x0, R.x1, -6, 0, () => col("#262626"));
   }
@@ -2782,6 +2924,8 @@ export class Scene {
     add(78 + 140, () => this.drawCrate(b, 76, 134, 12, 10, 8, "trapos"));
     add(80 + 128, () => this.drawCrate(b, 76, 124, 9, 8, 7, null, 9));
     add(84 + 170, () => this.drawCrate(b, 82, 166, 10, 12, 8, "latas"));
+    if (this.roach.y > 96) add(this.roach.x + this.roach.y, () => this.drawRoach(b));
+    if (this.rat.y > 96) add(this.rat.x + this.rat.y, () => this.drawRat(b));
     if (withCharacter) {
       const ch = this.ch;
       add(ch.x + ch.y + 0.5, () => this.drawCharacter(b));
@@ -3686,8 +3830,11 @@ export class Scene {
 
   // La única luz: la bombilla pelada. Sin energía, se apaga.
   applyLight(b) {
-    const level = this.lightLevel();
+    const level = this.lightLevel(1);
     const on = level > 0;
+    const level2 = this.lightLevel(2); // la de los otros cuartos (no depende del interruptor)
+    const on2 = level2 > 0;
+    const dark2 = lerp(0.84, 0.48, level2);
     const [sx2, sy2] = proj(STAIR_LIGHT.x, STAIR_LIGHT.y, STAIR_LIGHT.z);
     const mask = b.mask;
     const dark = lerp(0.84, 0.48, level);
@@ -3706,13 +3853,13 @@ export class Scene {
           const up = mask[i] === 3;
           const bx2 = up ? lx3 : lx2;
           const by2 = up ? ly3 : ly2;
-          let r2 = (v & 255) * (1 - dark);
-          let g2 = ((v >>> 8) & 255) * (1 - dark);
-          let b2 = ((v >>> 16) & 255) * (1 - dark * 0.9);
-          if (on) {
+          let r2 = (v & 255) * (1 - dark2);
+          let g2 = ((v >>> 8) & 255) * (1 - dark2);
+          let b2 = ((v >>> 16) & 255) * (1 - dark2 * 0.9);
+          if (on2) {
             const dd = Math.hypot(x - bx2, (y - by2 - 26) * 0.9);
             if (dd < 96) {
-              const f = (Math.floor((1 - dd / 96) ** 1.6 * 6 + bayer(x, y)) / 6) * flicker;
+              const f = (Math.floor((1 - dd / 96) ** 1.6 * 6 + bayer(x, y)) / 6) * level2;
               r2 += (v & 255) * f * 1.1 + 40 * f;
               g2 += ((v >>> 8) & 255) * f * 1.0 + 30 * f;
               b2 += ((v >>> 16) & 255) * f * 0.6 + 8 * f;
@@ -3945,8 +4092,9 @@ export class Scene {
     (which === 2 ? this.lamp2 : this.lamp).av += (x < bx ? 1 : -1) * (2.5 + Math.random());
     for (let i = 0; i < 7; i++) this.spawn("spark2", bx, by);
     this.sfx("zap");
+    this.env("clink", 1.2); // el vidrio de la bombilla
     navigator.vibrate?.(8);
-    if (this.lightLevel() > 0) this.startFlicker(null, true);
+    if (this.lightLevel(which === 1 ? 1 : 2) > 0) this.startFlicker(null, true);
     this.lastInteraction = t;
   }
 
@@ -3956,7 +4104,7 @@ export class Scene {
     const [bx, by] = this.bulbScreen(which);
     const n = Math.ceil(Math.hypot(bx - cx, by - cy));
     for (let i = 0; i < n - 2; i++) b.set(lerp(cx, bx, i / n), lerp(cy, by, i / n), col("#151515"));
-    const on = this.lightLevel() > 0.5;
+    const on = this.lightLevel(which === 1 ? 1 : 2) > 0.5;
     ellipse(b, bx, by, 2.6, 3, col("#151515"));
     ellipse(b, bx, by, 1.8, 2.2, col(on ? "#fff3b0" : "#5a5a52"));
     if (on) b.set(bx - 1, by - 1, col("#ffffff"));

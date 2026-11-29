@@ -225,6 +225,10 @@ export class Voice {
       case "ting": // brillo del espejo
         this.blip({ pitch: 2700, dur: 0.35, slide: -0.02, vowel: "i", type: "sine", vol: 0.12 * vol });
         break;
+      case "squeak": // chillido de la rata
+        this.blip({ pitch: r(2400, 2800), dur: 0.08, slide: 0.3, vowel: "i", type: "square", vol: 0.25 * vol });
+        this.blip({ pitch: r(2600, 3000), dur: 0.1, slide: -0.2, vowel: "i", type: "square", vol: 0.2 * vol, at: 0.11 });
+        break;
       case "munch": // ñam, comiendo
         this.hiss({ dur: 0.05, freq: r(1200, 1800), q: 1.5, vol: 0.18 * vol });
         this.hiss({ dur: 0.05, freq: r(1000, 1500), q: 1.5, vol: 0.14 * vol, at: 0.12 });
