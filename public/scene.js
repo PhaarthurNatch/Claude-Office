@@ -763,6 +763,7 @@ const SPOTS = {
   micro: { x: 15, y: 55, z: 0, pose: "stand", view: "back" }, // delante del microondas (adentro no se ve)
   vr: { x: 75, y: 8.5, z: 0, pose: "sit", view: "front" },
   center2: { x: 52, y: 142, z: 0, pose: "stand", view: "front" }, // en el cuarto de las escaleras
+  inspect: { x: 50, y: 50, z: 0, pose: "crouch", view: "front" }, // donde tocaste el piso (se mueve)
   stairs: { x: 26, y: 182, z: 0, pose: "sit", view: "back" }, // sentado mirando hacia arriba de la escalera
 };
 const BOWL = { x: 23, y: 37 }; // plato de perro con agua
@@ -859,6 +860,7 @@ const ACTIVITIES = {
   micro: { spot: "micro", label: "adentro del microondas", hidden: true, keep: true },
   stairs: { spot: "stairs", label: "mirando las escaleras", thoughts: "nature" },
   explore: { spot: "center2", label: "explorando el otro cuarto" },
+  inspect: { spot: "inspect", label: "investigando un ruido" },
   vr: { spot: "vr", label: "con lentes de realidad virtual", arm: "strapped", mood: "vr", thoughts: "nature", keep: true },
 };
 
@@ -897,6 +899,9 @@ export class Scene {
     this.free = false; // si le abriste el candado: sin collar ni cadena
     this.doorOpen = false; // la puerta al cuarto de las escaleras
     this.cam = 0; // 0 = su cuarto, 1 = el cuarto de las escaleras
+    this.camRoom = 1;
+    this.camGoal = { x: 116, y: 100 };
+    this.zoomed = false; // la app avisa si hay zoom (ahí arrastrar mueve el zoom, no la cámara)
     this.endGrip = null; // la punta con el collar abierto, cuando la llevas con el dedo
     this.gift = null; // va a dibujarte algo y te lo trae
     this.pendingAct = null; // un gesto que hace cuando llega a tu lado
@@ -1172,6 +1177,7 @@ export class Scene {
     if (name === "micro") return Infinity; // hasta que toques el microondas
     if (name === "vr") return t + 150;
     if (name === "mourn") return t + 50;
+    if (name === "inspect") return t + 6;
     return t + (ACTIVITIES[name].sleep || name === "corner" ? 90 : 25 + Math.random() * 45);
   }
 
@@ -1441,12 +1447,16 @@ export class Scene {
     }
 
     this.updateRoach(dt, doing);
-    // la cámara sigue al cuarto donde está él
-    const camTo = ch.y > 106 ? 1 : 0; // (asomarse por la puerta no mueve la cámara)
-    this.cam += (camTo - this.cam) * (1 - Math.exp(-3 * dt));
-    if (Math.abs(camTo - this.cam) < 0.002) this.cam = camTo;
-    OX = lerp(116, 212, this.cam);
-    OY = lerp(100, 52, this.cam);
+    // la cámara: cuando él cambia de cuarto lo sigue; tú también la puedes arrastrar
+    const room = ch.y > 106 ? 2 : 1; // (asomarse por la puerta no cuenta)
+    if (room !== this.camRoom) {
+      this.camRoom = room;
+      this.camGoal = room === 2 ? { x: 212, y: 52 } : { x: 116, y: 100 };
+    }
+    const ck = 1 - Math.exp(-4 * dt);
+    OX += (this.camGoal.x - OX) * ck;
+    OY += (this.camGoal.y - OY) * ck;
+    this.cam = clamp((OX - 116) / 96, 0, 1); // 0 = mirando su cuarto, 1 = el de las escaleras
     this.updateBee(dt, doing);
     this.updateGift();
     this.bruise = Math.max(0, this.bruise - dt / 600); // sana en unos 10 minutos
@@ -1758,7 +1768,7 @@ export class Scene {
   // ¿Este dedo está tocando algo de la escena? (para que el zoom no mueva la vista mientras tanto)
   ownsPointer(id) {
     const p = this.touches.get(id);
-    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.door || p.lightSw || p.grabbed));
+    return Boolean(p && ((p.empty && !this.zoomed) || p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.door || p.lightSw || p.grabbed));
   }
 
   listenTouches(canvas) {
@@ -1775,7 +1785,8 @@ export class Scene {
       const on = !lamp && !micro && !collarEnd && this.hitTest(cx, cy);
       const roach = !lamp && !micro && !on && this.roachAt(cx, cy);
       const door = !lamp && !micro && !on && !roach && !padlock && !collarEnd && this.doorAt(cx, cy);
-      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock && !lightSw, lamp, micro, roach, padlock, collarEnd, door, lightSw, multi, grabbed: false };
+      const empty = !lamp && !micro && !on && !roach && !padlock && !collarEnd && !door && !lightSw && !(this.canGrabChain() && this.chainAt(cx, cy) >= 0);
+      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock && !lightSw, lamp, micro, roach, padlock, collarEnd, door, lightSw, empty, multi, grabbed: false };
       this.touches.set(e.pointerId, p);
       if (multi) {
         // dos dedos = zoom: si lo tenías tomado, lo suelta
@@ -1812,6 +1823,17 @@ export class Scene {
       if (p.chain) return this.dragChain(e.clientX, e.clientY);
       if (p.collarEnd) return this.dragCollar(e.clientX, e.clientY);
       if (!p.moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 6) (p.moved = true), clearTimeout(p.timer);
+      if (p.empty && p.moved && !this.zoomed) {
+        // arrastrar en lo vacío mueve la cámara por los cuartos
+        const [ax, ay] = this.toLow(p.lx ?? p.x0, p.ly ?? p.y0);
+        const [bx, by] = this.toLow(e.clientX, e.clientY);
+        p.lx = e.clientX;
+        p.ly = e.clientY;
+        this.camGoal = { x: clamp(this.camGoal.x + bx - ax, 90, 240), y: clamp(this.camGoal.y + by - ay, 30, 120) };
+        OX = clamp(OX + bx - ax, 90, 240);
+        OY = clamp(OY + by - ay, 30, 120);
+        return;
+      }
       if (p.moved && p.on && this.hitTest(e.clientX, e.clientY, 4)) this.pet(d, e.clientX - (p.px ?? e.clientX), e.clientY - (p.py ?? e.clientY));
       p.px = e.clientX;
       p.py = e.clientY;
@@ -1833,6 +1855,7 @@ export class Scene {
       if (quick && p.roach) return this.squashRoach();
       if (quick && p.on && this.activity === "vr" && this.ch.spot === "vr" && this.mode === "life") return this.freeVR();
       if (quick && p.on) this.hit(e.clientX, e.clientY);
+      else if (quick && p.empty) this.tapFloor(e.clientX, e.clientY);
     };
     canvas.addEventListener("pointerup", lift);
     canvas.addEventListener("pointercancel", lift);
@@ -3487,6 +3510,44 @@ export class Scene {
       if (ch.path.some((q) => q === DOOR_IN || q === DOOR_OUT)) (ch.path = []), (ch.arrived = true), (this.activityUntil = 0);
     }
     this.lastInteraction = this.t;
+  }
+
+  // Tocas el piso de un cuarto: suena un toc-toc, él se pregunta qué fue y va a investigar.
+  tapFloor(cx, cy) {
+    const t = this.t;
+    const ch = this.ch;
+    const [lx, ly] = this.toLow(cx, cy);
+    const u = lx - OX;
+    const w = 2 * (ly - OY);
+    const x = (w + u) / 2;
+    const y = (w - u) / 2;
+    const inR1 = x > 1 && x < 95 && y > 1 && y < 95;
+    const inR2 = x > 1 && x < 95 && y > 97 && y < 191;
+    if (!inR1 && !inR2) return;
+    this.env("knock", 0.5);
+    for (let i = 0; i < 3; i++) this.spawn("sound", lx - 2 + i * 2, ly - 1);
+    this.spawn("puff", lx, ly);
+    this.lastInteraction = t;
+    // si no se puede mover (amarrado, en el microondas, en tu mano…), solo se pregunta qué fue
+    this.emote = { name: "q", color: col("#ffd36b"), start: t, until: t + 1.6 };
+    this.sfx("curious");
+    if (this.toss || ACTIVITIES[this.activity]?.keep || this.mode === "work" || this.gift) return;
+    let target = { x: clamp(x, 6, 90), y: inR2 ? clamp(y, 102, 186) : clamp(y, 6, 90) };
+    let label = "investigando un ruido";
+    if (roomOf(target) !== roomOf(ch) && !this.doorOpen) {
+      // la puerta está cerrada: se acerca a escuchar
+      target = roomOf(ch) === 1 ? { ...DOOR_IN } : { ...DOOR_OUT };
+      label = "escuchando tras la puerta";
+    }
+    SPOTS.inspect.x = target.x;
+    SPOTS.inspect.y = target.y;
+    ACTIVITIES.inspect.label = label;
+    this.mode = "life";
+    this.thinking = false;
+    this.activity = "inspect";
+    this.activityUntil = Infinity; // al llegar se queda mirando un ratito
+    ch.spot = null;
+    this.goTo("inspect");
   }
 
   // ¿El dedo está sobre la punta de la cadena con el collar abierto?

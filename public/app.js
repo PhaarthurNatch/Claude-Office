@@ -1065,6 +1065,7 @@ new MutationObserver(() => {
     if (z < 1.02) z = 1, tx = 0, ty = 0;
     canvas.style.transform = z === 1 ? "" : `translate(${tx}px, ${ty}px) scale(${z})`;
     resetBtn.hidden = z === 1;
+    scene.zoomed = z > 1; // sin zoom, arrastrar mueve la cámara por los cuartos
   };
   // esquina del dibujo sin zoom, en coordenadas de la pantalla
   const origin = () => {
