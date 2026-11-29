@@ -1,4 +1,4 @@
-// Mi duende — versión web para cualquiera: sin servidor ni Claude.
+// Abuse Goblin — versión web para cualquiera: sin servidor ni Claude.
 // Cada navegador tiene su propio duende (todo se guarda en este dispositivo).
 import { Scene, makeDrawing } from "./scene.js";
 import { Voice } from "./voice.js";
@@ -59,7 +59,7 @@ const nameInput = document.getElementById("name-input");
 let goblinName = (store.get(NAME_KEY) || "").trim();
 const showName = () => {
   nameText.textContent = goblinName || "Duende";
-  document.title = goblinName ? `${goblinName} · Mi duende` : "Mi duende";
+  document.title = goblinName ? `${goblinName} · Abuse Goblin` : "Abuse Goblin";
 };
 function askName(first) {
   document.getElementById("name-title").textContent = first ? "¡Hola!" : "Su nombre";
