@@ -756,7 +756,7 @@ const SPOTS = {
   light: { x: 45, y: 58, z: 0, pose: "stand", view: "front" },
   corner: { x: 86, y: 14, z: 0, pose: "hug", view: "front" }, // junto al radiador
   center: { x: 56, y: 66, z: 0, pose: "stand", view: "front" },
-  bed: { x: 78, y: 30, z: 0, pose: "curl" }, // duerme acurrucado de lado, cerca del radiador tibio
+  bed: { x: 84, y: 18, z: 0, pose: "curl" }, // su cama: su esquina del primer cuarto, junto al radiador
   drink: { x: 19, y: 31, z: 0, pose: "crouch", view: "front" }, // tomando agua de su plato
   dive: { x: 18, y: 30, z: 0, pose: "dive" }, // boca abajo con la cara en el plato
   mirror: { x: 62, y: 46, z: 0, pose: "stand", view: "front" },
@@ -1164,16 +1164,26 @@ export class Scene {
   }
 
   // Qué hacer ahora: solo cosas del cuarto donde está (room: elegir para otro cuarto, al cambiarse).
-  pickActivity(room = this.ch ? roomOf(this.ch) : 1) {
+  pickActivity(room = this.ch ? roomOf(this.ch) : 1, roam = this.doorOpen) {
     const lonely = this.t - this.lastInteraction > 15 * 60;
+    const night = (() => {
+      const h = this.hour();
+      return h >= 23 || h < 7;
+    })();
     // sin su cucaracha (si la aplastaron) no puede jugar con ella
     let options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || !this.roach?.dead);
-    if (room === 2) {
-      // en el cuarto de las escaleras duerme y se esconde en su propio rincón
-      options = options.map(([a, w]) => [a === "sleep" ? "sleep2" : a === "corner" ? "corner2" : a, w]);
-      if (!options.some(([a]) => a === "sleep2") && !this.offDuty) options.push(["stairs", 2], ["explore", 1.5]);
+    // las cosas del cuarto de las escaleras (de noche no: duerme en su esquina del primer cuarto)
+    const room2 = night ? [] : this.offDuty ? [["corner2", 1]] : [["stairs", 2], ["explore", 1.5], ["corner2", 0.5]];
+    // encadenado, después de un tirón no lo vuelve a intentar por un rato
+    const tryRoom2 = this.free || this.t > (this.noRoom2Until || 0);
+    if (roam) {
+      // puerta abierta: anda libre por los dos cuartos
+      if (tryRoom2) options = options.concat(room2);
+    } else if (room === 2) {
+      // puerta cerrada y él en el cuarto de las escaleras: solo lo de ahí (si es de noche, duerme ahí)
+      options = night ? [["sleep2", 1]] : room2;
     }
-    options = options.filter(([a]) => roomOf(SPOTS[ACTIVITIES[a].spot]) === room);
+    options = options.filter(([a]) => roam || roomOf(SPOTS[ACTIVITIES[a].spot]) === room);
     if (!options.length) options = [[room === 2 ? "explore" : "corner", 1]];
     const pool = options.length > 1 ? options.filter(([a]) => a !== this.activity) : options;
     let r = Math.random() * pool.reduce((sum, [, w]) => sum + w, 0);
@@ -2360,7 +2370,7 @@ export class Scene {
     this.noRoom2Until = t + 150; // por un rato no vuelve a intentarlo
     if (this.mode === "life") {
       // se rinde y vuelve a sus cosas de su cuarto (la cadena está enganchada allá)
-      this.activity = this.pickActivity(1);
+      this.activity = this.pickActivity(1, false);
       this.activityUntil = this.activityDuration(this.activity);
     }
     navigator.vibrate?.(20);
@@ -3511,7 +3521,7 @@ export class Scene {
     this.env("clunk", 0.7);
     this.env("creak", 1.5);
     const ch = this.ch;
-    if (this.doorOpen && !this.toss && !ACTIVITIES[this.activity]?.keep && this.mode !== "work" && !this.gift) {
+    if (this.doorOpen && !this.toss && !ACTIVITIES[this.activity]?.keep && this.mode !== "work" && !this.gift && Math.random() < 0.4) {
       // ¡la puerta se abrió! deja lo que hacía y se va al otro cuarto, a hacer las cosas de allá
       // (encadenado lo intenta, pero la cadena lo frena en la puerta)
       this.emote = { name: "bang", color: col("#ffd36b"), start: this.t, until: this.t + 1.2 };
@@ -3519,7 +3529,7 @@ export class Scene {
       const other = roomOf(ch) === 1 ? 2 : 1;
       this.mode = "life";
       this.thinking = false;
-      this.activity = this.pickActivity(other);
+      this.activity = this.pickActivity(other, false);
       this.activityUntil = this.activityDuration(this.activity);
       ch.spot = null;
       this.goTo(ACTIVITIES[this.activity].spot);
@@ -3547,6 +3557,8 @@ export class Scene {
     for (let i = 0; i < 3; i++) this.spawn("sound", lx - 2 + i * 2, ly - 1);
     this.spawn("puff", lx, ly);
     this.lastInteraction = t;
+    // un ruido en su mismo cuarto no le llama la atención; solo los del cuarto de al lado
+    if ((inR2 ? 2 : 1) === roomOf(ch)) return;
     // si no se puede mover (amarrado, en el microondas, en tu mano…), solo se pregunta qué fue
     this.emote = { name: "q", color: col("#ffd36b"), start: t, until: t + 1.6 };
     this.sfx("curious");
