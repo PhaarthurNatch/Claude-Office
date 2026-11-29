@@ -3670,9 +3670,12 @@ export class Scene {
       target = roomOf(ch) === 1 ? { ...DOOR_IN } : { ...DOOR_OUT };
       label = "escuchando tras la puerta";
     }
+    // si ya iba en camino a investigar, solo cambia hacia dónde va (no vuelve a empezar a caminar)
+    const going = this.mode === "life" && this.activity === "inspect" && ch.spot === "inspect" && !ch.arrived && ch.path.length;
     SPOTS.inspect.x = target.x;
     SPOTS.inspect.y = target.y;
     ACTIVITIES.inspect.label = label;
+    if (going) return; // el camino termina en este mismo lugar (SPOTS.inspect), que ya se movió
     this.mode = "life";
     this.thinking = false;
     this.activity = "inspect";
