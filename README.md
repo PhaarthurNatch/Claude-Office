@@ -160,7 +160,8 @@ Se activan los *fallbacks* del lado del servidor (`fallbacks: "default"`): si un
 En `web/` está la versión pública: solo el duende en su casa, sin chat ni servidor.
 Cada persona que abre el enlace tiene su propio duende (se guarda en su navegador) y le pone nombre.
 
-- Se publica sola en GitHub Pages con `.github/workflows/pages.yml` en cada cambio.
-- Una sola vez: en GitHub, **Settings → Pages → Source: GitHub Actions**.
-- El enlace queda en `https://<usuario>.github.io/Claude-Office/`.
+- Se publica sola en Firebase Hosting con `.github/workflows/firebase.yml` en cada cambio.
+- Una sola vez: crea un proyecto en Firebase (con Hosting), genera una clave de cuenta de servicio
+  y guárdala en GitHub como secreto `FIREBASE_SERVICE_ACCOUNT`; el ID del proyecto va como variable `FIREBASE_PROJECT_ID`.
+- El enlace queda en `https://<id-del-proyecto>.web.app`.
 - Para probarla en tu computador: `node scripts/build-web.mjs` y sirve la carpeta `_site/`.

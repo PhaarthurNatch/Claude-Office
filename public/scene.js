@@ -893,10 +893,10 @@ const SPOTS = {
   pantryEat: { x: 44, y: 54, z: 0, level: 1, pose: "sit", view: "front" }, // sentado comiendo
   center3: { x: 50, y: 66, z: 0, level: 1, pose: "stand", view: "front" },
   bedHere: { x: 50, y: 50, z: 0, pose: "curl" }, // dormir donde está (se mueve)
-  fridge: { x: 38, y: 113, z: 0, level: 1, pose: "stand", view: "back", mirror: true }, // abriendo el refri
-  stool: { x: 56, y: 157, z: 14, level: 1, pose: "perch", view: "front" }, // en una banqueta de la isla
-  stove: { x: 40, y: 145, z: 0, level: 1, pose: "stand", view: "back", mirror: true }, // mirando la olla
-  sink: { x: 61, y: 111, z: 0, level: 1, pose: "stand", view: "back" }, // lavándose la cara
+  fridge: { x: 27, y: 117, z: 0, level: 1, pose: "stand", view: "back" }, // abriendo el refri
+  stool: { x: 50, y: 157, z: 14, level: 1, pose: "perch", view: "front" }, // en una banqueta de la isla
+  stove: { x: 45, y: 112, z: 0, level: 1, pose: "stand", view: "back" }, // mirando la olla
+  sink: { x: 72, y: 112, z: 0, level: 1, pose: "stand", view: "back" }, // lavándose la cara
   center4: { x: 62, y: 172, z: 0, level: 1, pose: "stand", view: "front" },
   crateSit: { x: 87, y: 172, z: 8, pose: "perch", view: "front" }, // arriba de la caja de las latas
   cratePeek: { x: 82, y: 148, z: 0, pose: "stand", view: "back" }, // asomado a la caja de los trapos
@@ -931,15 +931,17 @@ const SWITCH3 = { y: 88, z: UP + 30 }; // interruptor de la despensa, junto a la
 const CAN_COLORS = ["#c94a3a", "#3a7ac9", "#e0b445", "#4aa05a", "#c96a2a", "#8a4ac9"];
 const JAR_COLORS = ["#c94a3a", "#e08a30", "#7a3a8a", "#d8c040", "#5a8a3a"];
 const DOOR2 = { x0: 1, x1: 17, h: 30 };
-// La cocina: la pared que encierra la escalera (x = 20) tiene la puerta, junto al descanso
-const DOOR4 = { y0: 97, y1: 104, h: 30 };
-const LAND_K = { x: 14, y: 100.5, stairs: true }; // en el descanso, frente a la puerta de la cocina
-const K_IN = { x: 27, y: 100.5, level: 1 }; // recién entrando a la cocina
-const LISTEN4_UP = { x: 25, y: 101, level: 1 }; // escuchando desde la cocina, junto a la puerta
+// La cocina: del mismo tamaño que los otros cuartos, arriba del de las escaleras. La escalera llega
+// por un hueco con baranda; arriba de la escalera hay una puerta (plano y = 104). La despensa se abre desde la cocina.
+const DOOR4 = { x0: 1, x1: 19, h: 30 };
+const K_IN = { x: 9, y: 100, level: 1 }; // arriba de la escalera, ya en la cocina
+const LISTEN4_UP = { x: 11, y: 99, level: 1 }; // escuchando desde la cocina, junto a la puerta de la escalera
+const LISTEN2_K = { x: 9, y: 100, level: 1 }; // escuchando desde la cocina la puerta de la despensa
 const SWITCH2 = { x: 64, z: 30 }; // interruptor del cuarto de las escaleras (en la pared del medio)
-const SWITCH4 = { x: 26, z: UP + 32 }; // el de la cocina, junto a su puerta
-const BULB4 = { x: 66, y: 146, z: UP + 50 }; // la lámpara de la cocina, sobre la isla
-const ISLAND = { x: 50, y: 128, w: 24, d: 22, h: 18 }; // puerta de la despensa, arriba de la escalera (plano y = 96)
+const SWITCH4 = { y: 101, z: UP + 32 }; // el de la cocina, en la pared izquierda junto a la escalera
+const BULB4 = { x: 62, y: 146, z: UP + 50 }; // la lámpara de la cocina, sobre la isla
+const ISLAND = { x: 44, y: 128, w: 24, d: 22, h: 18 };
+const HOLE = { x1: 20, y0: 104, y1: 190 }; // el hueco de la escalera en el piso de la cocina // puerta de la despensa, arriba de la escalera (plano y = 96)
 const LISTEN2_UP = { x: 9, y: 86, level: 1 }; // escuchando desde la despensa, al lado de la puerta
 const stairZ = (y) => clamp(((189 - y) / (189 - 104)) * UP, 0, UP);
 // dónde gotean los tubos (uniones del tubo de la pared izquierda y el tubo de arriba a la derecha)
@@ -1493,8 +1495,8 @@ export class Scene {
     const seen = new Set([from]);
     const edges = [];
     if (this.doorOpen) edges.push([1, 2]);
-    if (this.door2Open) edges.push([2, 3]);
     if (this.door4Open) edges.push([2, 4]);
+    if (this.door2Open) edges.push([3, 4]);
     for (let k = 0; k < 3; k++) for (const [a, b] of edges) if (seen.has(a) || seen.has(b)) seen.add(a), seen.add(b);
     return [...seen];
   }
@@ -1532,33 +1534,25 @@ export class Scene {
       prev = pts[pts.length - 1];
     };
     if (ch.onStairs && !ch.level) {
-      // en la escalera o en el descanso: termina de subir o baja
-      if (goal === 3) leg([ST_TOP, ST_IN]), (at = 3);
-      else if (goal === 4) leg([LAND_K, K_IN]), (at = 4);
-      else if (goal === 2 && to.y < 104 && to.x < 20) at = 2;
-      else leg(ch.y < 104 ? [ST_TOP, ST_FOOT, ST_APPROACH] : [ST_FOOT, ST_APPROACH]), (at = 2);
+      // en la escalera: termina de subir (a la cocina) o baja
+      if (goal >= 3) leg([ST_TOP, K_IN]), (at = 4);
+      else leg([ST_FOOT, ST_APPROACH]), (at = 2);
     }
     for (let guard = 0; at !== goal && guard < 4; guard++) {
       if (at === 1) {
         leg([DOOR_IN, DOOR_OUT]);
         at = 2;
-      } else if (at === 2 && goal === 3) {
-        leg([ST_APPROACH, ST_FOOT, ST_TOP, ST_IN]);
-        at = 3;
-      } else if (at === 2 && goal === 4) {
-        leg([ST_APPROACH, ST_FOOT, ST_TOP, LAND_K, K_IN]);
-        at = 4;
-      } else if (at === 3 && goal === 4) {
-        leg([ST_IN, LAND_K, K_IN]);
+      } else if (at === 2 && goal >= 3) {
+        leg([ST_APPROACH, ST_FOOT, ST_TOP, K_IN]);
         at = 4;
       } else if (at === 4 && goal === 3) {
-        leg([K_IN, LAND_K, ST_IN]);
+        leg([K_IN, ST_IN]);
         at = 3;
       } else if (at === 3) {
-        leg([ST_IN, ST_TOP, ST_FOOT, ST_APPROACH]);
-        at = 2;
+        leg([ST_IN, K_IN]);
+        at = 4;
       } else if (at === 4) {
-        leg([K_IN, LAND_K, ST_TOP, ST_FOOT, ST_APPROACH]);
+        leg([K_IN, ST_TOP, ST_FOOT, ST_APPROACH]);
         at = 2;
       } else {
         leg([DOOR_OUT, DOOR_IN]);
@@ -2124,8 +2118,8 @@ export class Scene {
   ratRoute(from, to) {
     const R12 = [{ ...DOOR_IN, level: 0 }, { ...DOOR_OUT, level: 0 }];
     const R21 = [{ ...DOOR_OUT, level: 0 }, { ...DOOR_IN, level: 0 }];
-    const R23 = [{ ...ST_APPROACH, level: 0 }, { ...ST_FOOT, level: 0, stairs: true }, { ...ST_TOP, level: 0, stairs: true }, { ...ST_IN, level: 1 }];
-    const R32 = [{ ...ST_IN, level: 1 }, { ...ST_TOP, level: 0, stairs: true }, { ...ST_FOOT, level: 0, stairs: true }, { ...ST_APPROACH, level: 0 }];
+    const R23 = [{ ...ST_APPROACH, level: 0 }, { ...ST_FOOT, level: 0, stairs: true }, { ...ST_TOP, level: 0, stairs: true }, { ...K_IN, level: 1 }, { ...ST_IN, level: 1 }];
+    const R32 = [{ ...ST_IN, level: 1 }, { ...K_IN, level: 1 }, { ...ST_TOP, level: 0, stairs: true }, { ...ST_FOOT, level: 0, stairs: true }, { ...ST_APPROACH, level: 0 }];
     const legs = { "1,2": R12, "2,1": R21, "2,3": R23, "3,2": R32, "1,3": [...R12, ...R23], "3,1": [...R32, ...R21] };
     return from === to ? [] : legs[`${from},${to}`];
   }
@@ -2254,7 +2248,7 @@ export class Scene {
     const here = roomOf(r);
     const nb = [];
     if (this.doorOpen && here !== 3) nb.push(3 - here);
-    if (this.door2Open && here !== 1) nb.push(here === 2 ? 3 : 2);
+    if (this.door2Open && this.door4Open && here !== 1) nb.push(here === 2 ? 3 : 2); // por la cocina
     const to = nb.length && Math.random() < 0.25 ? nb[Math.floor(Math.random() * nb.length)] : here;
     r.path = [...this.ratRoute(here, to), this.ratRoomPoint(to)];
   }
@@ -2486,7 +2480,7 @@ export class Scene {
   randomPoint(room) {
     for (let k = 0; k < 20; k++) {
       const p =
-        room === 4 ? { x: 36 + Math.random() * 54, y: 112 + Math.random() * 74, level: 1 } :
+        room === 4 ? { x: 24 + Math.random() * 66, y: 114 + Math.random() * 72, level: 1 } :
         room === 2 ? { x: 30 + Math.random() * 55, y: 110 + Math.random() * 72, level: 0 } :
         { x: 18 + Math.random() * 64, y: 18 + Math.random() * 64, level: room === 3 ? 1 : 0 };
       const I = ISLAND;
@@ -3075,7 +3069,8 @@ export class Scene {
   keepInRoom(ts) {
     const ch = this.ch;
     if (!ts.room) ts.room = roomOf(ch); // mientras lo tienes o vuela, no atraviesa la pared al otro cuarto
-    const R = ts.room === 4 ? { x: [24, 91], y: [101, 187] } : ts.room === 2 ? { x: [5, 91], y: [101, 187] } : { x: [5, 91], y: [5, 91] };
+    if (ts.room === 4 && ch.x < HOLE.x1 + 2 && ch.y > HOLE.y0) ch.x = HOLE.x1 + 2; // la baranda del hueco
+    const R = ts.room === 4 ? { x: [5, 91], y: [101, 187] } : ts.room === 2 ? { x: [5, 91], y: [101, 187] } : { x: [5, 91], y: [5, 91] };
     if (ts.room >= 3) ch.level = 1;
     for (const [k, v] of [["x", "vx"], ["y", "vy"]]) {
       const lo = R[k][0];
@@ -3587,21 +3582,13 @@ export class Scene {
     box(b, 0, 96, UP - 1.6, 18, y0 - 96, 1.6, wood);
   }
 
-  // Lo de adelante en el piso de arriba: la pared entre la despensa y la cocina (con la puerta de la despensa),
-  // el descanso de la escalera, la pared de la escalera con la puerta de la cocina, y la cocina.
-  // Mirando la despensa, todo eso queda cortado bajito (como la pared del medio de abajo).
+  // Lo de adelante en el piso de arriba: la pared entre la despensa y la cocina (con la puerta de la despensa)
+  // y la cocina. Mirando la despensa, todo eso queda cortado bajito (como la pared del medio de abajo).
   drawUpperFront(b, where) {
     const H = lerp(7, 72, this.cam2);
     const outer = ZCLIP;
     const cut = Math.min(outer, UP + H);
-    const ch = this.ch;
-    const onLanding = upstairs(ch) && !ch.level;
-    // el descanso de la escalera (y el hueco de la escalera, oscuro)
-    b.tag = 2;
-    fillTop(b, 0, 96, 20, 104, UP, (x) => (Math.floor(x / 5) % 2 ? col("#5a3f28") : col("#634530")));
-    fillTop(b, 0, 104, 20, 192, UP - 2, () => col("#0d1114"));
-    fillX(b, 0, 96, 192, UP, UP + 72, (X, y, z) => this.wallLeft(y - 96, z - UP));
-    // la pared de arriba entre la despensa y la cocina
+    // la pared de arriba entre la despensa y la cocina (con la puerta de la despensa)
     ZCLIP = cut;
     b.tag = 4;
     const D = DOOR2;
@@ -3612,42 +3599,18 @@ export class Scene {
         return Math.floor(x) % 4 === 0 ? col("#3e2a1a") : col("#5a3d26");
       }
       if (((Math.abs(x - D.x0) < 0.8 || Math.abs(x - D.x1) < 0.8) && z < UP + D.h + 1) || (x >= D.x0 && x < D.x1 && Math.abs(z - UP - D.h - 0.4) < 0.8)) return col("#2c2c2c");
-      if (x < 20) return this.wallRight(x, z - UP); // del lado del descanso, concreto
       return this.kitchenWall(x, z - UP, "y");
     });
     fillTop(b, -4, 96, 96, 99, capZ(UP + H), () => col("#3a3a3a"));
     fillX(b, 96, 96, 99, UP, UP + 72, () => col("#161616"));
     ZCLIP = outer;
-    // él en el descanso (detrás de la pared de la escalera)
-    if (onLanding && where !== 1) {
-      b.tag = 2;
-      this.drawCharacter(b);
-    }
-    // la pared que encierra la escalera, con la puerta de la cocina
-    ZCLIP = cut;
-    b.tag = 4;
-    const K = DOOR4;
-    fillX(b, 20, 96, 192, UP, UP + 72, (X, y, z) => {
-      if (y >= K.y0 && y < K.y1 && z < UP + K.h) {
-        if (this.door4Open) return 0;
-        if (Math.abs(y - (K.y1 - 1.5)) < 0.7 && Math.abs(z - UP - 13) < 0.8) return col("#c9a24a");
-        return Math.floor(y) % 4 === 0 ? col("#aaa190") : col("#c4bcab"); // puerta blanca, de cocina
-      }
-      if (((Math.abs(y - K.y0) < 0.8 || Math.abs(y - K.y1) < 0.8) && z < UP + K.h + 1) || (y >= K.y0 && y < K.y1 && Math.abs(z - UP - K.h - 0.4) < 0.8)) return col("#8a8272");
-      return this.kitchenWall(y, z - UP, "x");
-    });
-    fillTop(b, 18, 96, 20, 192, capZ(UP + H), () => col("#3a3a3a"));
-    fillY(b, 192, 18, 20, UP, UP + 72, () => col("#161616"));
-    ZCLIP = outer;
-    // la puerta de la cocina abierta: girada hacia adentro
-    if (this.door4Open) fillY(b, K.y1, 20, 20 + (K.y1 - K.y0), UP, UP + K.h, (x) => (x > 19 + (K.y1 - K.y0) ? col("#8a8272") : Math.floor(x) % 4 === 0 ? col("#aaa190") : col("#c4bcab")));
     this.drawKitchen(b, where === 4, cut);
     b.tag = 0;
   }
 
   // Pared de la cocina: pintada, con azulejos blancos (tipo metro) detrás de los muebles
   kitchenWall(a, z, side) {
-    const tiles = side === "x" ? a > 121 && a < 175 : a > 33;
+    const tiles = side === "y" && a > 33;
     if (tiles && z > 18 && z < 34) {
       const row = Math.floor((z - 18) / 2);
       const off = row % 2 ? 2 : 0;
@@ -3658,119 +3621,148 @@ export class Scene {
     return Math.floor(z) % 9 === 0 && hash(Math.floor(a), Math.floor(z)) > 0.6 ? col("#9d917a") : col("#a89c82");
   }
 
-  // La cocina (estilo norteamericano): refri de acero, mesones blancos con cubierta oscura,
-  // cocina con campana, lavaplatos, isla con banquetas y un reloj en la pared.
+  // La cocina (estilo norteamericano), del tamaño de los otros cuartos: refri de acero, mesón blanco con
+  // cubierta oscura, cocina con campana, lavaplatos, isla con banquetas y un reloj. La escalera sube por
+  // un hueco con baranda y arriba tiene su puerta.
   drawKitchen(b, withCharacter, cut) {
     const outer = ZCLIP;
-    const t = this.t;
-    // piso de baldosas
-    fillTop(b, 20, 96, 96, 192, UP, (x, y) => {
-      const gx = (x - 20) % 6;
+    const S4 = SWITCH4;
+    // la pared izquierda (detrás de la escalera), con el interruptor junto a la puerta
+    fillX(b, 0, 96, 192, UP, UP + 72, (X, y, z) => {
+      if (Math.abs(y - S4.y) < 2.5 && Math.abs(z - S4.z) < 3.5) {
+        const onUp = this.lightSwitch4 !== false;
+        if (Math.abs(y - S4.y) < 1 && (onUp ? z > S4.z - 0.5 && z < S4.z + 2.4 : z < S4.z + 0.5 && z > S4.z - 2.4)) return col("#fbf8ee");
+        if (Math.abs(y - S4.y) < 1.2 && Math.abs(z - S4.z) < 2.6) return col("#4c4a44");
+        return Math.abs(y - S4.y) > 2 || Math.abs(z - S4.z) > 3 ? col("#8f8b80") : col("#d2cdbf");
+      }
+      return this.kitchenWall(y, z - UP, "x");
+    });
+    // el hueco de la escalera (oscuro) y el piso de baldosas
+    fillTop(b, 0, HOLE.y0, HOLE.x1, HOLE.y1, UP - 2, () => col("#0d1114"));
+    fillTop(b, 0, 96, 96, 192, UP, (x, y) => {
+      if (x < HOLE.x1 && y > HOLE.y0 && y < HOLE.y1) return 0;
+      const gx = x % 6;
       const gy = (y - 96) % 6;
       if (gx < 0.4 || gy < 0.4) return col("#7a735f");
-      return (Math.floor((x - 20) / 6) + Math.floor((y - 96) / 6)) % 2 ? col("#bdb59f") : col("#968e78");
+      return (Math.floor(x / 6) + Math.floor((y - 96) / 6)) % 2 ? col("#bdb59f") : col("#968e78");
     });
     fillX(b, 96, 96, 192, UP - 6, UP, () => col("#202020"));
-    fillY(b, 192, 20, 96, UP - 6, UP, () => col("#262626"));
+    fillY(b, 192, 0, 96, UP - 6, UP, () => col("#262626"));
+    fillX(b, HOLE.x1, HOLE.y0, HOLE.y1, UP - 6, UP, () => col("#1a1a1a")); // el borde del hueco
     const items = [];
     const add = (depth, draw, solid = true) => items.push({ depth, draw, solid });
     const cab = M("#cfc8b6", { rim: "#e2dccc" }); // muebles blancos
     const counterTop = (x, y, w, d, z) => box(b, x, y, z, w, d, 1.5, M("#3a3d42", { rim: "#5a5e64" }));
-    // el reloj (con la hora de verdad)
+    const wood = col("#6a4a2e");
+    // la puerta de arriba de la escalera
+    const K = DOOR4;
+    add(10 + 104, () => {
+      fillY(b, 104, K.x0 - 1, K.x1 + 1, UP, UP + K.h + 2, (x, Y, z) => {
+        if (x < K.x0 || x >= K.x1 || z >= UP + K.h) return col("#8a8272"); // marco
+        if (this.door4Open) return 0;
+        if (Math.abs(x - (K.x1 - 2)) < 0.7 && Math.abs(z - UP - 13) < 0.8) return col("#c9a24a");
+        return Math.floor(x) % 4 === 0 ? col("#aaa190") : col("#c4bcab"); // puerta blanca de cocina
+      });
+      // abierta: girada hacia el hueco de la escalera
+      if (this.door4Open) fillX(b, K.x1 - 0.5, 104, 104 + (K.x1 - K.x0), UP, UP + K.h, (X, y) => (y > 103 + (K.x1 - K.x0) ? col("#8a8272") : Math.floor(y) % 4 === 0 ? col("#aaa190") : col("#c4bcab")));
+    });
+    // la baranda del hueco
+    add(HOLE.x1 + 150, () => {
+      for (let y = HOLE.y0 + 6; y <= HOLE.y1; y += 6) box(b, HOLE.x1 - 1, y - 0.5, UP, 1, 1, 13, M("#6a4a2e"));
+      box(b, HOLE.x1 - 1.2, HOLE.y0 + 2, UP + 13, 1.4, HOLE.y1 - HOLE.y0 - 2, 1.4, M("#7a5636", { rim: "#9a7656" }));
+    });
+    add(10 + HOLE.y1, () => {
+      for (let x = 2; x < HOLE.x1; x += 6) box(b, x, HOLE.y1 - 0.5, UP, 1, 1, 13, M("#6a4a2e"));
+      box(b, 0, HOLE.y1 - 0.7, UP + 13, HOLE.x1, 1.4, 1.4, M("#7a5636", { rim: "#9a7656" }));
+    });
+    // el reloj (con la hora de verdad), sobre el lavaplatos
     add(0, () => {
-      const [cx, cy] = proj(45, 96, UP + 50);
-      b.zref = proj(45, 96, 0)[1];
+      const [cx, cy] = proj(72, 96, UP + 50);
+      b.zref = proj(72, 96, 0)[1];
       ellipse(b, cx, cy, 4, 4, col("#2a2a2a"));
       ellipse(b, cx, cy, 3.2, 3.2, col("#f4f0e4"));
       const d = new Date();
-      const hA = ((d.getHours() % 12) + d.getMinutes() / 60) / 12 * Math.PI * 2;
+      const hA = (((d.getHours() % 12) + d.getMinutes() / 60) / 12) * Math.PI * 2;
       const mA = (d.getMinutes() / 60) * Math.PI * 2;
       for (let i = 0; i <= 2; i++) b.set(cx + Math.sin(mA) * i, cy - Math.cos(mA) * i, col("#1a1a1a"));
       for (let i = 0; i <= 1.5; i += 0.5) b.set(cx + Math.sin(hA) * i, cy - Math.cos(hA) * i, col("#a33"));
       b.zref = null;
     });
-    // mesón a lo largo de la pared de la escalera (x = 20) con la cocina y su campana
-    add(21 + 121, () => {
-      box(b, 21, 121, UP, 10, 54, 17, { ...cab, rightFn: (X, y, z) => (Math.abs(y - 138) < 0.4 || Math.abs(y - 152) < 0.4 || Math.abs(y - 163) < 0.4 || z - UP < 1.2 ? col("#8f897a") : z - UP > 14 && z - UP < 15 && Math.floor(y) % 7 === 3 ? col("#8a8576") : col("#bdb6a4")) });
-      counterTop(21, 121, 10.5, 54, UP + 17);
-      // la cocina: horno negro con vidrio y cuatro platos
-      fillX(b, 31.05, 139, 151, UP + 1, UP + 16, (X, y, z) => {
-        if (z - UP > 13.5) return col(Math.floor(y) % 3 ? "#2a2a2a" : "#c9c4b6"); // perillas
-        if (y > 141 && y < 149 && z - UP > 4 && z - UP < 11) return col("#151b20");
-        return col("#26292d");
-      });
-      fillTop(b, 21, 139, 31, 151, UP + 18.6, (x, y) => {
-        for (const [bx, by] of [[24, 142], [28, 142], [24, 148], [28, 148]]) if (Math.abs(Math.hypot(x - bx, y - by) - 1.6) < 0.45) return col("#4a4d52");
-        return col("#1c1e21");
-      });
-      // la olla que hierve
-      const [px, py] = proj(26, 145, UP + 19);
-      b.zref = proj(26, 145, 0)[1];
-      for (let k = 0; k < 4; k++) for (let i = -3; i <= 3; i++) b.set(px + i, py - k, col(k === 3 ? "#b0b6bc" : i === -3 ? "#e0e4e8" : "#8d939a"));
-      b.zref = null;
-      // gabinetes de arriba y la campana
-      box(b, 21, 121, UP + 34, 6, 16, 16, cab);
-      box(b, 21, 155, UP + 34, 6, 20, 16, cab);
-      box(b, 21, 138, UP + 38, 8, 14, 5, M("#b9bec4", { rim: "#dfe3e7" }));
-      box(b, 21, 142, UP + 43, 4, 6, 11, M("#a9aeb4"));
-    });
     // el refri de acero (con un dibujo suyo pegado con imán)
-    add(21 + 107, () => {
+    add(27 + 103, () => {
       const open = this.activity === "fridge" && this.ch.spot === "fridge" && this.ch.arrived && this.mode === "life";
-      box(b, 21, 107, UP, 11, 13, 44, {
+      box(b, 21, 97, UP, 12, 13, 44, {
         ...M("#b9bec4", { rim: "#dfe3e7" }),
-        rightFn: (X, y, z) => {
-          if (open && z - UP < 43) return y < 108.5 ? col("#8d9298") : z - UP > 2 && Math.floor(z - UP) % 10 === 0 ? col("#c9ced3") : col("#fffbe8"); // adentro, iluminado
+        leftFn: (x, Y, z) => {
+          if (open && z - UP < 43) return x > 31.5 ? col("#8d9298") : z - UP > 2 && Math.floor(z - UP) % 10 === 0 ? col("#c9ced3") : col("#fffbe8"); // adentro, iluminado
           if (Math.abs(z - UP - 28) < 0.4) return col("#7d8288");
-          if (Math.abs(y - 118) < 0.5 && ((z - UP > 30 && z - UP < 38) || (z - UP > 14 && z - UP < 24))) return col("#e9ecef");
-          if (y > 110 && y < 115 && z - UP > 31 && z - UP < 37) return hash(Math.floor(y * 2), Math.floor(z * 2)) > 0.7 ? col("#d33") : col("#f4f0e4");
+          if (Math.abs(x - 31) < 0.5 && ((z - UP > 30 && z - UP < 38) || (z - UP > 14 && z - UP < 24))) return col("#e9ecef");
+          if (x > 23 && x < 28 && z - UP > 31 && z - UP < 37) return hash(Math.floor(x * 2), Math.floor(z * 2)) > 0.7 ? col("#d33") : col("#f4f0e4");
           return col("#b4b9bf");
         },
       });
-      if (open) {
-        // la puerta abierta, hacia afuera
-        fillY(b, 120, 32, 41, UP, UP + 43, (x, Y, z) => (x > 40 ? col("#7d8288") : col("#c9ced3")));
-        const [lx, ly] = proj(31, 113, UP + 20);
-        for (let i = 0; i < 2; i++) if (Math.random() < 0.05) this.spawn("dust", lx + Math.random() * 4, ly - Math.random() * 10, 4);
-      }
+      if (open) fillX(b, 33, 110, 121, UP, UP + 43, (X, y) => (y > 120 ? col("#7d8288") : col("#c9ced3"))); // la puerta abierta
     });
-    // mesón contra la pared de la despensa, con el lavaplatos
-    add(33 + 97, () => {
-      box(b, 33, 97, UP, 63, 10, 17, { ...cab, leftFn: (x, Y, z) => (Math.abs(x - 52) < 0.4 || Math.abs(x - 68) < 0.4 || Math.abs(x - 81) < 0.4 || z - UP < 1.2 ? col("#8f897a") : x > 68 && x < 81 && z - UP > 2 ? col("#c5c9cd") : col("#c9c2b0")) });
-      counterTop(33, 97, 63, 10.5, UP + 17);
-      fillTop(b, 55, 99, 67, 106, UP + 18.6, (x, y) => (x < 56 || x > 66 || y < 100 || y > 105 ? col("#9aa0a6") : col("#5c636b")));
-      const [fx, fy] = proj(61, 98.5, UP + 19);
-      b.zref = proj(61, 98.5, 0)[1];
+    // el mesón con la cocina y el lavaplatos, contra la pared de la despensa
+    add(34 + 97, () => {
+      box(b, 34, 97, UP, 62, 10, 17, { ...cab, leftFn: (x, Y, z) => (Math.abs(x - 38) < 0.4 || Math.abs(x - 53) < 0.4 || Math.abs(x - 79) < 0.4 || Math.abs(x - 91) < 0.4 || z - UP < 1.2 ? col("#8f897a") : x > 79 && x < 91 && z - UP > 2 ? col("#a5a9ad") : col("#c9c2b0")) });
+      counterTop(34, 97, 62, 10.5, UP + 17);
+      // la cocina: horno negro con vidrio y cuatro platos
+      fillY(b, 107.05, 38, 53, UP + 1, UP + 16, (x, Y, z) => {
+        if (z - UP > 13.5) return col(Math.floor(x) % 3 ? "#2a2a2a" : "#c9c4b6"); // perillas
+        if (x > 40 && x < 51 && z - UP > 4 && z - UP < 11) return col("#151b20");
+        return col("#26292d");
+      });
+      fillTop(b, 38, 97, 53, 107, UP + 18.6, (x, y) => {
+        for (const [bx, by] of [[41.5, 100], [49.5, 100], [41.5, 104.5], [49.5, 104.5]]) if (Math.abs(Math.hypot(x - bx, y - by) - 1.6) < 0.45) return col("#4a4d52");
+        return col("#1c1e21");
+      });
+      // la olla que hierve
+      const [px, py] = proj(45.5, 101, UP + 19);
+      b.zref = proj(45.5, 101, 0)[1];
+      for (let k = 0; k < 4; k++) for (let i = -3; i <= 3; i++) b.set(px + i, py - k, col(k === 3 ? "#b0b6bc" : i === -3 ? "#e0e4e8" : "#8d939a"));
+      // el lavaplatos con su llave
+      b.zref = null;
+      fillTop(b, 66, 99, 78, 106, UP + 18.6, (x, y) => (x < 67 || x > 77 || y < 100 || y > 105 ? col("#9aa0a6") : col("#5c636b")));
+      const [fx, fy] = proj(72, 98.5, UP + 19);
+      b.zref = proj(72, 98.5, 0)[1];
       for (let k = 0; k < 5; k++) b.set(fx, fy - k, col("#c9ced3"));
       b.set(fx + 1, fy - 4, col("#c9ced3")), b.set(fx + 2, fy - 4, col("#c9ced3")), b.set(fx + 2, fy - 3, col("#c9ced3"));
       // tostadora y cafetera
-      const [tx, ty] = proj(40, 101, UP + 18.5);
+      const [tx, ty] = proj(59, 101, UP + 18.5);
       for (let k = 0; k < 3; k++) for (let i = -2; i <= 2; i++) b.set(tx + i, ty - k, col(k === 2 && Math.abs(i) < 2 ? "#2a2a2a" : "#c0392b"));
-      const [cx, cy] = proj(88, 100, UP + 18.5);
+      const [cx, cy] = proj(92, 100, UP + 18.5);
       for (let k = 0; k < 6; k++) for (let i = -1; i <= 1; i++) b.set(cx + i, cy - k, col(k < 2 ? "#3a2a1a" : "#1e1e1e"));
       b.zref = null;
-      box(b, 33, 97, UP + 34, 20, 6, 16, cab);
-      box(b, 72, 97, UP + 34, 24, 6, 16, cab);
+      // campana y gabinetes de arriba
+      box(b, 38, 97, UP + 38, 15, 7, 5, M("#b9bec4", { rim: "#dfe3e7" }));
+      box(b, 42, 97, UP + 43, 7, 4, 11, M("#a9aeb4"));
+      box(b, 55, 97, UP + 34, 10, 6, 16, cab);
+      box(b, 80, 97, UP + 34, 16, 6, 16, cab);
     });
     // la isla con dos banquetas
     const I = ISLAND;
     add(I.x + I.w / 2 + I.y + I.d / 2, () => {
-      box(b, I.x, I.y, UP, I.w, I.d, I.h - 1.5, { ...M("#5d7a8c", { rim: "#7d9aac" }) });
+      box(b, I.x, I.y, UP, I.w, I.d, I.h - 1.5, M("#5d7a8c", { rim: "#7d9aac" }));
       box(b, I.x - 1, I.y - 1, UP + I.h - 1.5, I.w + 2, I.d + 2, 1.5, M("#b8ad94", { rim: "#cfc4aa" }));
-      // un frutero
       const [fx, fy] = proj(I.x + 10, I.y + 9, UP + I.h);
       b.zref = proj(I.x + 10, I.y + 9, 0)[1];
       ellipse(b, fx, fy - 1, 4, 1.6, col("#7a5a36"));
       for (const [dx, c] of [[-2, "#d33"], [0, "#f2c230"], [2, "#5aa03a"], [-1, "#e8862a"]]) b.set(fx + dx, fy - 2 - (dx === -1 ? 1 : 0), col(c));
       b.zref = null;
     });
-    for (const sx of [56, 68]) {
+    for (const sx of [50, 62]) {
       add(sx + 157, () => {
         box(b, sx - 0.5, 156.5, UP, 1, 1, 13, M("#2a2a2a"));
         box(b, sx - 3, 154, UP + 13, 6, 6, 1.5, M("#7a5a36", { rim: "#9a7a56" }));
       });
     }
+    // una mesita con dos sillas en el rincón de adelante
+    add(84 + 172, () => {
+      box(b, 76, 164, UP, 16, 16, 15, { top: "#8a6a48", left: "#6a4a2e", right: "#4e3420", rightFn: (X, y, z) => (z - UP > 13.5 || (y > 165 && y < 179 && z - UP < 13) ? 0 : wood), leftFn: (x, Y, z) => (z - UP > 13.5 || (x > 77 && x < 91 && z - UP < 13) ? 0 : wood) });
+    });
     for (const it of this.loose) if (roomOf(it) === 4) add(it.x + it.y, () => this.drawFood(b, it), false);
+    if (roomOf(this.rat) === 4) add(this.rat.x + this.rat.y, () => this.drawRat(b), false);
     if (withCharacter) add(this.ch.x + this.ch.y + 0.5, () => this.drawCharacter(b), false);
     items.sort((a, c) => a.depth - c.depth);
     for (const it of items) {
@@ -3780,14 +3772,15 @@ export class Scene {
     ZCLIP = outer;
     // la olla echa vapor
     if (Math.random() < 0.04) {
-      const [px, py] = proj(26, 145, UP + 23);
+      const [px, py] = proj(45.5, 101, UP + 23);
       this.spawn("smoke", px, py, 4);
     }
     if (this.activity === "sink" && this.ch.spot === "sink" && this.ch.arrived && Math.random() < 0.3) {
-      const [fx, fy] = proj(63, 98.5, UP + 22);
+      const [fx, fy] = proj(74, 98.5, UP + 22);
       this.spawn("drip", fx, fy, 4);
     }
   }
+
 
   // ---------- La despensa (arriba del sótano) ----------
   drawRoom3(b, withCharacter) {
@@ -5308,8 +5301,8 @@ export class Scene {
     const [x, y] = this.toLow(cx, cy);
     const near = ([sx, sy]) => Math.hypot(x - sx, y - sy) < 6;
     if (this.showUpper) {
-      if (this.cam2 > 0.5) return near(proj(SWITCH4.x, 96, SWITCH4.z)) ? 4 : 0;
-      return near(proj(0, SWITCH3.y, SWITCH3.z)) ? 3 : 0;
+      if (near(proj(0, SWITCH4.y, SWITCH4.z))) return 4;
+      return this.cam2 < 0.5 && near(proj(0, SWITCH3.y, SWITCH3.z)) ? 3 : 0;
     }
     if (this.cam > 0.5 && near(proj(SWITCH2.x, 96, SWITCH2.z))) return 2;
     return near(proj(0, SWITCH.y, SWITCH.z)) ? 1 : 0;
@@ -5376,15 +5369,15 @@ export class Scene {
   doorAt(cx, cy) {
     const [lx, ly] = this.toLow(cx, cy);
     const inBox = ([x0, x1, y0, y1]) => lx > x0 - 2 && lx < x1 + 2 && ly > y0 - 2 && ly < y1 + 2;
-    if (this.showUpper && this.cam2 < 0.5 && inBox(this.boxScreen(DOOR2.x0, DOOR2.x1, 95, 97, UP, UP + DOOR2.h))) return 2;
-    if (this.showUpper && this.cam2 > 0.5 && inBox(this.boxScreen(19.5, 20.5, DOOR4.y0, DOOR4.y1, UP, UP + DOOR4.h))) return 4;
+    if (this.showUpper && inBox(this.boxScreen(DOOR4.x0, DOOR4.x1, 103.5, 104.5, UP, UP + DOOR4.h))) return 4;
+    if (this.showUpper && inBox(this.boxScreen(DOOR2.x0, DOOR2.x1, 95, 97, UP, UP + DOOR2.h))) return 2;
     if (!this.showUpper && inBox(this.boxScreen(DOOR.x0, DOOR.x1, 95, 97, 0, DOOR.h))) return 1;
     return 0;
   }
 
   toggleDoor(which = 1) {
     const key = { 1: "doorOpen", 2: "door2Open", 4: "door4Open" }[which];
-    const pair = { 1: [1, 2], 2: [2, 3], 4: [2, 4] }[which];
+    const pair = { 1: [1, 2], 2: [3, 4], 4: [2, 4] }[which];
     this[key] = !this[key];
     const opened = this[key];
     this.env("clunk", 0.7);
@@ -5405,7 +5398,7 @@ export class Scene {
     } else if (!opened && !this.toss) {
       // si justo iba a pasar por esa puerta, se queda de este lado
       if (which === 1 && Math.abs(ch.x - 50) < 8 && Math.abs(ch.y - 96) < 8) ch.y = ch.y > 96 ? 101 : 91;
-      const through = which === 4 ? [K_IN] : which === 2 ? [ST_IN] : [DOOR_IN, DOOR_OUT];
+      const through = which === 4 ? [ST_TOP] : which === 2 ? [ST_IN] : [DOOR_IN, DOOR_OUT];
       if (ch.path.some((q) => through.includes(q))) (ch.path = []), (ch.arrived = true), (this.activityUntil = 0);
     }
     this.lastInteraction = this.t;
@@ -5425,7 +5418,7 @@ export class Scene {
     const xu = (wu + u) / 2;
     const yu = (wu - u) / 2;
     const inR3 = this.showUpper && xu > 1 && xu < 95 && yu > 1 && yu < 95;
-    const inR4 = this.showUpper && xu > 21 && xu < 95 && yu > 97 && yu < 191;
+    const inR4 = this.showUpper && xu > 1 && xu < 95 && yu > 97 && yu < 191 && !(xu < HOLE.x1 && yu > HOLE.y0);
     const inR1 = !this.showUpper && x > 1 && x < 95 && y > 1 && y < 95;
     const inR2 = !this.showUpper && x > 1 && x < 95 && y > 97 && y < 191;
     if (!inR1 && !inR2 && !inR3 && !inR4) return;
@@ -5437,19 +5430,19 @@ export class Scene {
     // (al lado: el sótano con el de las escaleras, y el de las escaleras con la despensa)
     const tapRoom = inR4 ? 4 : inR3 ? 3 : inR2 ? 2 : 1;
     const here = roomOf(ch);
-    const next = { 1: [2], 2: [1, 3, 4], 3: [2], 4: [2] }; // cuartos que se tocan
+    const next = { 1: [2], 2: [1, 4], 3: [4], 4: [2, 3] }; // cuartos que se tocan
     if (!next[here].includes(tapRoom)) return;
     // si no se puede mover (amarrado, en el microondas, en tu mano…), solo se pregunta qué fue
     this.emote = { name: "q", color: col("#ffd36b"), start: t, until: t + 1.6 };
     this.sfx("curious");
     if (this.toss || ACTIVITIES[this.activity]?.keep || this.mode === "work" || this.gift) return;
-    let target = inR4 ? { x: clamp(xu, 36, 90), y: clamp(yu, 110, 186), level: 1 } : inR3 ? { x: clamp(xu, 6, 90), y: clamp(yu, 6, 90), level: 1 } : { x: clamp(x, 6, 90), y: inR2 ? clamp(y, 102, 186) : clamp(y, 6, 90) };
+    let target = inR4 ? { x: clamp(xu, 24, 90), y: clamp(yu, 112, 186), level: 1 } : inR3 ? { x: clamp(xu, 6, 90), y: clamp(yu, 6, 90), level: 1 } : { x: clamp(x, 6, 90), y: inR2 ? clamp(y, 102, 186) : clamp(y, 6, 90) };
     let label = "investigando un ruido";
     const pair = [tapRoom, here].sort().join();
-    const open = { "1,2": this.doorOpen, "2,3": this.door2Open, "2,4": this.door4Open }[pair];
+    const open = { "1,2": this.doorOpen, "3,4": this.door2Open, "2,4": this.door4Open }[pair];
     if (!open) {
       // la puerta está cerrada: se acerca a escuchar
-      if (pair === "2,3") target = here === 3 ? { ...LISTEN2_UP } : { ...ST_APPROACH };
+      if (pair === "3,4") target = here === 3 ? { ...LISTEN2_UP } : { ...LISTEN2_K };
       else if (pair === "2,4") target = here === 4 ? { ...LISTEN4_UP } : { ...ST_APPROACH };
       else target = here === 1 ? { ...DOOR_IN } : { ...DOOR_OUT };
       label = "escuchando tras la puerta";
