@@ -105,6 +105,8 @@ function snapshot() {
     box: s.box ? { x: s.box.x, y: s.box.y } : null,
     slots: s.slots?.map((sl) => [sl.full ? 1 : 0, sl.kind, sl.color]),
     loose: (s.loose || []).slice(0, 40).map(({ kind, color, open, x, y, level }) => ({ kind, color, open: Boolean(open), x, y, level: level ? 1 : 0 })),
+    goblin: s.goblinState?.(), // dónde estaba y qué hacía
+    autoOff: s.autoOff ? { ...s.autoOff } : null,
   };
 }
 function restore() {
@@ -137,8 +139,12 @@ function applyState(d) {
   if (Array.isArray(d.loose)) {
     s.loose = d.loose
       .filter((it) => (it.kind === "can" || it.kind === "jar") && /^#[0-9a-f]{6}$/i.test(it.color))
-      .map((it) => ({ kind: it.kind, color: it.color, open: Boolean(it.open), x: num(it.x, 4, 92, 50), y: num(it.y, 4, 188, 50), level: it.level ? 1 : 0, fz: 0, vz: 0 }));
+      .map((it) => ({ kind: it.kind, color: it.color, open: Boolean(it.open), x: num(it.x, 4, 188, 50), y: num(it.y, 4, 188, 50), level: it.level ? 1 : 0, fz: 0, vz: 0 }));
   }
+  if (d.autoOff && s.autoOff) for (const r of [1, 2, 3, 4]) s.autoOff[r] = Boolean(d.autoOff[r]);
+  try {
+    s.restoreGoblin?.(d.goblin); // vuelve a estar donde estaba, haciendo lo mismo
+  } catch {}
 }
 restore();
 const save = () => {

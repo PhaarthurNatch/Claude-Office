@@ -2883,6 +2883,48 @@ export class Scene {
     this.lastInteraction = this.t;
   }
 
+  // Lo que está haciendo y dónde (para guardarlo al cerrar la app)
+  goblinState() {
+    const ch = this.ch;
+    return {
+      x: Math.round(ch.x * 10) / 10,
+      y: Math.round(ch.y * 10) / 10,
+      level: ch.level ? 1 : 0,
+      onStairs: Boolean(ch.onStairs),
+      activity: this.activity,
+      placed: this.placed || null,
+      mood: this.mood,
+    };
+  }
+
+  // Al abrir la app otra vez: vuelve a estar donde estaba, haciendo lo mismo
+  restoreGoblin(st) {
+    const ch = this.ch;
+    if (!st || !Number.isFinite(st.x) || !Number.isFinite(st.y)) return;
+    if (st.placed === "micro") {
+      Object.assign(this, { mode: "life", activity: "micro", placed: "micro", activityUntil: Infinity });
+      Object.assign(ch, { x: SPOTS.micro.x, y: SPOTS.micro.y, z: 0, level: 0, onStairs: false, spot: "micro", path: [], arrived: true, seat: null, moving: false });
+      return;
+    }
+    if (st.placed === "vr") {
+      Object.assign(ch, { level: 0, onStairs: false });
+      this.bindVR();
+      return;
+    }
+    const level = st.level ? 1 : 0;
+    const onStairs = !level && Boolean(st.onStairs);
+    Object.assign(ch, { x: clamp(st.x, 2, 190), y: clamp(st.y, 2, 190), z: 0, level, onStairs, path: [], arrived: true, seat: null, sitT: 0, spot: null, moving: false });
+    if (["happy", "sad", "neutral"].includes(st.mood)) this.mood = st.mood;
+    const a = ACTIVITIES[st.activity];
+    if (!a || a.keep || st.activity === "pantry_eat" || st.activity === "inspect") return void (this.activityUntil = 0);
+    this.mode = "life";
+    this.activity = st.activity;
+    this.activityUntil = this.activityDuration(st.activity);
+    if (a.sleep) this.sleepVariant = { view: Math.random() < 0.5 ? "front" : "back", side: Math.random() < 0.5 ? 1 : -1 };
+    if (st.activity === "sleep_here") Object.assign(SPOTS.bedHere, { x: ch.x, y: ch.y, level });
+    this.goTo(a.spot);
+  }
+
   // Lo dejas en el radiador: lo amarras con correas y le pones lentes de realidad virtual.
   bindVR() {
     const ch = this.ch;
