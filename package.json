@@ -6,7 +6,7 @@
     "start": "node --env-file-if-exists=.env server.js",
     "dev": "node --watch --env-file-if-exists=.env server.js",
     "build:artifact": "node scripts/build-artifact.mjs",
-    "check": "node --check server.js && node --check claude-code.js && node --check usage.js && node --check public/app.js && node --check public/scene.js && node --check public/voice.js && node --check public/sw.js && node --check scripts/build-artifact.mjs && echo 'Todo bien'"
+    "check": "node --check server.js && node --check claude-code.js && node --check usage.js && node --check public/app.js && node --check public/scene.js && node --check public/voice.js && node --check public/sw.js && node --check web/app.js && node --check web/sw.js && node --check scripts/build-web.mjs && node --check scripts/build-artifact.mjs && echo 'Todo bien'"
   },
   "repository": {
     "type": "git",

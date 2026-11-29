@@ -154,3 +154,13 @@ Se activan los *fallbacks* del lado del servidor (`fallbacks: "default"`): si un
 - Voz: que Claude hable en voz alta (por ejemplo con ElevenLabs o la síntesis de voz del navegador) sincronizando la boca.
 - Que Claude pueda moverse por el depa a pedido (`[action:sofa]`, `[action:cafe]`…).
 - Más cuartos, mascotas, ropa según el clima.
+
+## Versión web para cualquiera (sin Claude)
+
+En `web/` está la versión pública: solo el duende en su casa, sin chat ni servidor.
+Cada persona que abre el enlace tiene su propio duende (se guarda en su navegador) y le pone nombre.
+
+- Se publica sola en GitHub Pages con `.github/workflows/pages.yml` en cada cambio.
+- Una sola vez: en GitHub, **Settings → Pages → Source: GitHub Actions**.
+- El enlace queda en `https://<usuario>.github.io/Claude-Office/`.
+- Para probarla en tu computador: `node scripts/build-web.mjs` y sirve la carpeta `_site/`.
