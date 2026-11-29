@@ -88,6 +88,7 @@ class Buf {
     this.mask = new Uint8Array(w * h); // 2 = pixel del cuarto de las escaleras
     this.tag = 0;
     this.clip = 0; // 1: lo que se dibuja es del primer cuarto (la pared y lo del cuarto de adelante lo tapan)
+    this.fade = 1; // < 1: se dibuja a medias (pixel por medio), para aparecer o desaparecer
   }
   set(x, y, c) {
     x = Math.floor(x);
@@ -95,6 +96,7 @@ class Buf {
     if (c && x >= 0 && y >= 0 && x < this.w && y < this.h) {
       const i = y * this.w + x;
       if (this.clip === 1 && this.mask[i] === 2) return;
+      if (this.fade < 1 && bayer(x, y) >= this.fade) return;
       (this.d[i] = c), (this.mask[i] = this.tag);
     }
   }
@@ -104,6 +106,7 @@ class Buf {
     if (x >= 0 && y >= 0 && x < this.w && y < this.h) {
       const i = y * this.w + x;
       if (this.clip === 1 && this.mask[i] === 2) return;
+      if (this.fade < 1 && bayer(x, y) >= this.fade) return;
       this.d[i] = tweak(this.d[i], -f);
     }
   }
@@ -124,7 +127,11 @@ function bounds(pts, b) {
 }
 
 // Cara superior (plano z = Z).
+// Altura máxima que se dibuja (al cambiar de piso, las paredes crecen o se achican como la pared del medio)
+let ZCLIP = Infinity;
+
 function fillTop(b, x0, y0, x1, y1, z, fn) {
+  if (z > ZCLIP) return;
   const [bx0, by0, bx1, by1] = bounds([proj(x0, y0, z), proj(x1, y0, z), proj(x1, y1, z), proj(x0, y1, z)], b);
   for (let py = by0; py <= by1; py++) {
     const s = 2 * (py + 0.5 - OY + z);
@@ -134,7 +141,7 @@ function fillTop(b, x0, y0, x1, y1, z, fn) {
       const y = (s - a) / 2;
       if (x >= x0 && x < x1 && y >= y0 && y < y1) {
         const c = fn(x, y, z, px, py);
-        if (c) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
+        if (c && z <= ZCLIP && (b.fade >= 1 || bayer(px, py) < b.fade)) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
       }
     }
   }
@@ -148,7 +155,7 @@ function fillX(b, X, y0, y1, z0, z1, fn) {
       const z = (X + y) / 2 - (py + 0.5 - OY);
       if (y >= y0 && y < y1 && z >= z0 && z < z1) {
         const c = fn(X, y, z, px, py);
-        if (c) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
+        if (c && z <= ZCLIP && (b.fade >= 1 || bayer(px, py) < b.fade)) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
       }
     }
   }
@@ -162,7 +169,7 @@ function fillY(b, Y, x0, x1, z0, z1, fn) {
       const z = (x + Y) / 2 - (py + 0.5 - OY);
       if (x >= x0 && x < x1 && z >= z0 && z < z1) {
         const c = fn(x, Y, z, px, py);
-        if (c) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
+        if (c && z <= ZCLIP && (b.fade >= 1 || bayer(px, py) < b.fade)) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
       }
     }
   }
@@ -1681,6 +1688,11 @@ export class Scene {
     // la pared entre los dos se ve entera; mirando su cuarto (o todo), queda cortada para ver adentro
     const look = this.lookingAt();
     this.cam += ((look === 2 ? 1 : 0) - this.cam) * (1 - Math.exp(-4 * dt));
+    // subir o bajar de piso con la cámara: igual de suave
+    if (this.upTarget != null && this.camUp != null) {
+      this.camUp += (this.upTarget - this.camUp) * (1 - Math.exp(-4 * dt));
+      if (Math.abs(this.upTarget - this.camUp) < 0.005) this.camUp = this.upTarget;
+    }
     this.updateBee(dt, doing);
     this.updateGift();
     this.bruise = Math.max(0, this.bruise - dt / 600); // sana en unos 10 minutos
@@ -1799,14 +1811,16 @@ export class Scene {
   updateFlicker(doing) {
     const t = this.t;
     if (this.flicker && t > this.flicker.end) this.flicker = null;
+    if (this.flicker2 && t > this.flicker2.end) this.flicker2 = null;
+    if (this.flicker3 && t > this.flicker3.end) this.flicker3 = null;
     if (this.flicker || t < this.nextFlicker) return;
     const [gmin, gmax] = this.flickerGap();
     this.nextFlicker = t + gmin + Math.random() * (gmax - gmin);
-    if (this.lightLevel(1) === 0 && this.lightLevel(2) === 0 && !this.flicker) return; // apagadas: no parpadean
+    if (this.lightLevel(1) === 0) return; // apagada: no parpadea
     this.startFlicker(doing);
   }
 
-  startFlicker(doing, short = false) {
+  startFlicker(doing, short = false, room = 1) {
     const t = this.t;
     this.env("crackle");
     const f = clamp((this.usage - 0.5) / 0.5, 0, 1); // cerca del límite: rachas más largas y más apagones
@@ -1820,7 +1834,9 @@ export class Scene {
     }
     // a veces se apaga un poquito más largo antes de volver
     if (!short && Math.random() < 0.35 + f * 0.4) steps.push({ from: at, to: at + 0.3 + Math.random() * 0.3, level: 0 }), (at += 0.7);
-    this.flicker = { steps, end: at };
+    const key = { 1: "flicker", 2: "flicker2", 3: "flicker3" }[room];
+    this[key] = { steps, end: at };
+    if (roomOf(this.ch) !== room) return;
     // si está despierto, mira la bombilla con curiosidad
     if (!ACTIVITIES[doing]?.sleep && !this.toss && Math.random() < 0.25) this.sfx("curious");
     if (!ACTIVITIES[doing]?.sleep && !this.toss && Math.random() < 0.6 - f * 0.4) this.emote = { name: "q", color: col("#ffd36b"), start: t + 0.3, until: t + 1.8 };
@@ -1834,7 +1850,7 @@ export class Scene {
       if (!this.lightSwitch) return 0;
       if (this.offDuty && this.t >= this.lampOnUntil) return 0;
     } else if (this.offDuty) return 0;
-    const f = this.flicker;
+    const f = room === 1 ? this.flicker : room === 2 ? this.flicker2 : this.flicker3;
     if (!f) return 1;
     const step = f.steps.find((s) => this.t >= s.from && this.t < s.to);
     return step ? step.level : 1;
@@ -3147,22 +3163,50 @@ export class Scene {
     b.mask.fill(0);
     b.tag = 0;
     const where = roomOf(this.ch);
-    const inRoom2 = where === 2;
     // la despensa se ve cuando la miras (o si él está ahí y ves todo); entonces los pisos de abajo desaparecen
     const look = this.lookingAt();
-    const showUpper = look === 3 || (where === 3 && !this.zoomed);
-    this.showUpper = showUpper;
+    this.upTarget = look === 3 || (where === 3 && !this.zoomed) ? 1 : 0;
+    if (this.camUp == null) this.camUp = this.upTarget;
+    // k: 0 = se ven los cuartos de abajo, 1 = la despensa; en medio, unos se achican y la otra crece
+    const k = this.camUp;
+    const ek = ease(k);
+    this.showUpper = k > 0.5;
     this.makeWallFns();
-    if (showUpper) {
+    const lowOn = k < 0.999;
+    const upOn = k > 0.001;
+    if (lowOn) {
+      ZCLIP = k > 0.001 ? lerp(80, -1, ek) : Infinity;
+      b.fade = 1 - k;
+      this.drawLower(b, where);
+    }
+    if (upOn) {
+      ZCLIP = k < 0.999 ? UP + lerp(-1, 80, ek) : Infinity;
+      b.fade = k;
       b.tag = 3;
       this.drawRoom3(b, where === 3);
       b.tag = 0;
-      if (where !== 3) this.head = { x: -999, y: -999, foot: -999 }; // está abajo y no se ve
-      this.applyLight(b);
-      this.drawBulb(b, 3);
-      this.finishFrame(b);
-      return;
     }
+    ZCLIP = Infinity;
+    b.fade = 1;
+    if ((where === 3) !== this.showUpper) this.head = { x: -999, y: -999, foot: -999 }; // está en el piso que no se ve
+
+    this.applyLight(b);
+    if (lowOn) {
+      b.fade = 1 - k;
+      this.drawBulb(b);
+      this.drawBulb(b, 2);
+    }
+    if (upOn) {
+      b.fade = k;
+      this.drawBulb(b, 3);
+    }
+    b.fade = 1;
+    this.finishFrame(b);
+  }
+
+  // Los dos cuartos de abajo (su sótano y el de las escaleras)
+  drawLower(b, where) {
+    const inRoom2 = where === 2;
     this.drawWalls(b);
     this.drawFloor(b);
     b.tag = 2;
@@ -3185,12 +3229,6 @@ export class Scene {
     this.drawSharedWall(b);
     this.drawRoom2(b, inRoom2);
     b.tag = 0;
-    if (where === 3) this.head = { x: -999, y: -999, foot: -999 }; // está arriba y no se ve
-
-    this.applyLight(b);
-    this.drawBulb(b);
-    this.drawBulb(b, 2);
-    this.finishFrame(b);
   }
 
   finishFrame(b) {
@@ -3284,9 +3322,14 @@ export class Scene {
       box(b, 0, 97, 0, 3, 3, 66, pipe);
       box(b, 0, 96, 64, 3, 96, 3, pipe);
       box(b, 0, 150, 64, 4, 4, 3, M("#454b52"));
-      const [vx, vy] = proj(3.5, 98.5, 34);
-      ellipse(b, vx, vy, 2.6, 2.6, col("#7a1f1b"));
-      ellipse(b, vx, vy, 1.2, 1.2, col("#b33a30"));
+      // llave de paso del tubo: una manilla roja con rayos (pegada al tubo de la esquina)
+      fillX(b, 3.6, 95, 102, 30, 38, (X, y, z) => {
+        const d = Math.hypot(y - 98.5, z - 34);
+        if (d < 0.7) return col("#c9c4b6");
+        if (Math.abs(d - 2.6) < 0.55) return col("#b33a30");
+        if (d < 2.6 && (Math.abs(y - 98.5) < 0.45 || Math.abs(z - 34) < 0.45)) return col("#7a1f1b");
+        return 0;
+      });
     });
     add(1, () => this.drawStairs(b));
     // barriles junto a la pared de atrás
@@ -4881,7 +4924,7 @@ export class Scene {
       // el de la despensa: solo esa luz
       this.lightSwitch3 = !this.lightSwitch3;
       if (roomOf(this.ch) === 3) this.quip(this.lightSwitch3 ? "surprise" : "sad", true);
-      if (this.lightLevel(3) > 0) this.startFlicker(null, true);
+      if (this.lightLevel(3) > 0) this.startFlicker(null, true, 3);
       this.lastInteraction = t;
       return;
     }
@@ -5084,7 +5127,7 @@ export class Scene {
     this.sfx("zap");
     this.env("clink", 1.2); // el vidrio de la bombilla
     navigator.vibrate?.(8);
-    if (this.lightLevel(which) > 0) this.startFlicker(null, true);
+    if (this.lightLevel(which) > 0) this.startFlicker(null, true, which);
     this.lastInteraction = t;
   }
 
