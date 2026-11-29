@@ -1,11 +1,12 @@
 // Escena en pixel art isométrico: el sótano del duende.
 // Todo se dibuja pixel por pixel en un lienzo chico (232x216) y luego se agranda sin suavizado.
 
-const LW = 232;
-const LH = 216;
-// Centro de la vista. La cámara se mueve al otro cuarto cuando él va para allá.
-let OX = 116;
-let OY = 100;
+// El lienzo alcanza para los dos cuartos completos (sin esquinas cortadas).
+const LW = 300;
+const LH = 240;
+// Dónde queda el mundo en el lienzo (fijo: el acercamiento y el movimiento los hace el zoom de la app).
+let OX = 196;
+let OY = 82;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -764,7 +765,7 @@ const SPOTS = {
   vr: { x: 75, y: 8.5, z: 0, pose: "sit", view: "front" },
   center2: { x: 52, y: 142, z: 0, pose: "stand", view: "front" }, // en el cuarto de las escaleras
   inspect: { x: 50, y: 50, z: 0, pose: "crouch", view: "front" }, // donde tocaste el piso (se mueve)
-  corner2: { x: 88, y: 104, z: 0, pose: "hug", view: "front" }, // rincón del cuarto de las escaleras
+  corner2: { x: 88, y: 110, z: 0, pose: "hug", view: "front" }, // rincón del cuarto de las escaleras
   bed2: { x: 72, y: 160, z: 0, pose: "curl" }, // donde duerme si está en el cuarto de las escaleras
   stairs: { x: 28, y: 184, z: 0, pose: "sit", view: "back" }, // sentado al pie de la escalera, mirando hacia arriba
 };
@@ -904,8 +905,8 @@ export class Scene {
     this.doorOpen = false; // la puerta al cuarto de las escaleras
     this.cam = 0; // 0 = su cuarto, 1 = el cuarto de las escaleras
     this.camRoom = 1;
-    this.camGoal = { x: 116, y: 100 };
-    this.zoomed = false; // la app avisa si hay zoom (ahí arrastrar mueve el zoom, no la cámara)
+    this.zoomed = false; // la app avisa si hay zoom
+    this.worldSize = [LW, LH];
     this.endGrip = null; // la punta con el collar abierto, cuando la llevas con el dedo
     this.gift = null; // va a dibujarte algo y te lo trae
     this.pendingAct = null; // un gesto que hace cuando llega a tu lado
@@ -1455,16 +1456,16 @@ export class Scene {
     }
 
     this.updateRoach(dt, doing);
-    // la cámara: cuando él cambia de cuarto lo sigue; tú también la puedes arrastrar
+    // cuando él cambia de cuarto, la app mueve la vista para allá
     const room = ch.y > 106 ? 2 : 1; // (asomarse por la puerta no cuenta)
     if (room !== this.camRoom) {
       this.camRoom = room;
-      this.camGoal = room === 2 ? { x: 212, y: 52 } : { x: 116, y: 100 };
+      this.onRoomChange?.(room);
     }
-    const ck = 1 - Math.exp(-4 * dt);
-    OX += (this.camGoal.x - OX) * ck;
-    OY += (this.camGoal.y - OY) * ck;
-    this.cam = clamp((OX - 116) / 96, 0, 1); // 0 = mirando su cuarto, 1 = el de las escaleras
+    // ¿qué cuarto estás mirando? (el centro de la pantalla) — mirando el de las escaleras,
+    // la pared entre los dos se ve entera; mirando su cuarto (o todo), queda cortada para ver adentro
+    const look = this.lookingAt();
+    this.cam += ((look === 2 ? 1 : 0) - this.cam) * (1 - Math.exp(-4 * dt));
     this.updateBee(dt, doing);
     this.updateGift();
     this.bruise = Math.max(0, this.bruise - dt / 600); // sana en unos 10 minutos
@@ -1760,6 +1761,20 @@ export class Scene {
     return p;
   }
 
+  // Qué cuarto queda al centro de la pantalla.
+  lookingAt() {
+    const st = this.canvas.parentElement.getBoundingClientRect();
+    const [lx, ly] = this.toLow(st.left + st.width / 2, st.top + st.height / 2);
+    const u = lx - OX;
+    const w = 2 * (ly - OY + 20);
+    return (w - u) / 2 > 100 ? 2 : 1;
+  }
+
+  // Centro de un cuarto en el lienzo (para que la app acerque la vista ahí).
+  roomCenter(room) {
+    return proj(48, room === 2 ? 144 : 48, 22);
+  }
+
   // Coordenadas de la pantalla → píxeles de la escena (sirve también con zoom).
   toLow(cx, cy) {
     const rect = this.canvas.getBoundingClientRect();
@@ -1776,7 +1791,7 @@ export class Scene {
   // ¿Este dedo está tocando algo de la escena? (para que el zoom no mueva la vista mientras tanto)
   ownsPointer(id) {
     const p = this.touches.get(id);
-    return Boolean(p && ((p.empty && !this.zoomed) || p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.door || p.lightSw || p.grabbed));
+    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.door || p.lightSw || p.grabbed));
   }
 
   listenTouches(canvas) {
@@ -1831,17 +1846,7 @@ export class Scene {
       if (p.chain) return this.dragChain(e.clientX, e.clientY);
       if (p.collarEnd) return this.dragCollar(e.clientX, e.clientY);
       if (!p.moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 6) (p.moved = true), clearTimeout(p.timer);
-      if (p.empty && p.moved && !this.zoomed) {
-        // arrastrar en lo vacío mueve la cámara por los cuartos
-        const [ax, ay] = this.toLow(p.lx ?? p.x0, p.ly ?? p.y0);
-        const [bx, by] = this.toLow(e.clientX, e.clientY);
-        p.lx = e.clientX;
-        p.ly = e.clientY;
-        this.camGoal = { x: clamp(this.camGoal.x + bx - ax, 90, 240), y: clamp(this.camGoal.y + by - ay, 30, 120) };
-        OX = clamp(OX + bx - ax, 90, 240);
-        OY = clamp(OY + by - ay, 30, 120);
-        return;
-      }
+      if (p.empty) return; // arrastrar en lo vacío mueve la vista (lo hace el zoom)
       if (p.moved && p.on && this.hitTest(e.clientX, e.clientY, 4)) this.pet(d, e.clientX - (p.px ?? e.clientX), e.clientY - (p.py ?? e.clientY));
       p.px = e.clientX;
       p.py = e.clientY;
@@ -2624,22 +2629,21 @@ export class Scene {
     const open = this.doorOpen;
     const D = DOOR;
     fillY(b, 96, 0, ROOM2.x1, -6, H, (x, Y, z) => {
-      if (x >= D.x0 - 1 && x < D.x1 + 1 && z >= 0 && z < D.h + 1.2) return 0; // la puerta va aparte
+      if (x >= D.x0 && x < D.x1 && z >= 0 && z < D.h) {
+        if (open) return 0; // por la puerta abierta se ve el otro cuarto
+        // puerta de madera con tablas y una manija
+        if (Math.abs(x - (D.x1 - 2)) < 0.7 && Math.abs(z - 13) < 0.8) return col("#c9a24a");
+        return Math.floor(x) % 4 === 0 ? col("#3e2a1a") : z > D.h - 1.2 ? col("#2e1f13") : col("#5a3d26");
+      }
+      if ((Math.abs(x - D.x0) < 0.8 || Math.abs(x - D.x1) < 0.8) && z < D.h + 1) return col("#2c2c2c"); // marco
+      if (x >= D.x0 && x < D.x1 && Math.abs(z - D.h - 0.4) < 0.8) return col("#2c2c2c");
       return this.wallRight(x, z);
-    });
-    // La puerta con su marco se ve siempre entera, aunque la pared esté cortada para mirar adentro
-    fillY(b, 96, D.x0 - 1, D.x1 + 1, 0, D.h + 1.2, (x, Y, z) => {
-      if (x < D.x0 || x >= D.x1 || z >= D.h) return col("#2c2c2c"); // marco
-      if (open) return 0; // por la puerta abierta se ve el otro cuarto
-      // puerta de madera con tablas y una manija
-      if (Math.abs(x - (D.x1 - 2)) < 0.7 && Math.abs(z - 13) < 0.8) return col("#c9a24a");
-      return Math.floor(x) % 4 === 0 ? col("#3e2a1a") : z > D.h - 1.2 ? col("#2e1f13") : col("#5a3d26");
     });
     fillTop(b, 0, 96, ROOM2.x1, 99, H, () => col("#3a3a3a"));
     fillX(b, ROOM2.x1, 96, 99, -6, H, () => col("#161616"));
     if (open) {
       // la puerta abierta, girada hacia el cuarto de las escaleras
-      fillX(b, D.x0, 96, 96 + (D.x1 - D.x0), 0, D.h, (X, y, z) => (Math.floor(y) % 4 === 0 ? col("#3e2a1a") : col("#6a4a2e")));
+      fillX(b, D.x0, 96, 96 + (D.x1 - D.x0), 0, Math.min(D.h, H), (X, y, z) => (Math.floor(y) % 4 === 0 ? col("#3e2a1a") : col("#6a4a2e")));
     }
   }
 

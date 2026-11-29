@@ -251,7 +251,7 @@ html, body {
   .app { flex-direction: column; }
   .stage {
     flex: 0 0 auto;
-    height: calc((100vw - 16px) * 0.931 + 16px + var(--safe-top));
+    height: calc((100vw - 16px) * 0.8 + 16px + var(--safe-top)); /* proporción del lienzo: 300 × 240 */
     max-height: 52%;
     padding: 8px;
     padding-top: calc(8px + var(--safe-top));

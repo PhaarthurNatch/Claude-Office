@@ -1065,7 +1065,47 @@ new MutationObserver(() => {
     if (z < 1.02) z = 1, tx = 0, ty = 0;
     canvas.style.transform = z === 1 ? "" : `translate(${tx}px, ${ty}px) scale(${z})`;
     resetBtn.hidden = z === 1;
-    scene.zoomed = z > 1; // sin zoom, arrastrar mueve la cámara por los cuartos
+    scene.zoomed = z > 1;
+  };
+  // Acercar la vista a un punto del lienzo (suavecito)
+  let anim = 0;
+  const centerOn = (lx, ly, zz = z) => {
+    const [LW, LH] = scene.worldSize;
+    const w = canvas.offsetWidth;
+    const h = canvas.offsetHeight;
+    const goal = { z: zz, tx: w / 2 - (lx / LW) * w * zz, ty: h / 2 - (ly / LH) * h * zz };
+    const from = { z, tx, ty };
+    const t0 = performance.now();
+    cancelAnimationFrame(anim);
+    const step = (now) => {
+      if (pointers.size) return; // si tocas, manda tu dedo
+      const k = Math.min(1, (now - t0) / 600);
+      const e = k * k * (3 - 2 * k);
+      z = from.z + (goal.z - from.z) * e;
+      tx = from.tx + (goal.tx - from.tx) * e;
+      ty = from.ty + (goal.ty - from.ty) * e;
+      apply();
+      if (k < 1) anim = requestAnimationFrame(step);
+    };
+    anim = requestAnimationFrame(step);
+  };
+  // Al abrir, la vista está acercada a su cuarto; alejando con dos dedos se ven los dos cuartos completos.
+  const START_ZOOM = 1.2;
+  requestAnimationFrame(() => {
+    const [cx, cy] = scene.roomCenter(1);
+    const [LW, LH] = scene.worldSize;
+    const w = canvas.offsetWidth;
+    const h = canvas.offsetHeight;
+    z = START_ZOOM;
+    tx = w / 2 - (cx / LW) * w * z;
+    ty = h / 2 - (cy / LH) * h * z;
+    apply();
+  });
+  // Si él se cambia de cuarto y estás acercado, la vista lo sigue
+  scene.onRoomChange = (room) => {
+    if (z <= 1) return;
+    const [cx, cy] = scene.roomCenter(room);
+    centerOn(cx, cy);
   };
   // esquina del dibujo sin zoom, en coordenadas de la pantalla
   const origin = () => {
