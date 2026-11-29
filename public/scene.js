@@ -1300,8 +1300,7 @@ export class Scene {
       this.env("bzz", this.bee.mode === "attack" ? 1.1 : 0.5);
       this.nextBzz = t + (this.bee.mode === "attack" ? 1.5 : 12 + Math.random() * 13);
     }
-    // patitas de la cucaracha: muy de vez en cuando (antes sonaban cada pocos segundos)
-    if (!this.roach.dead && this.roach.wait <= 0 && t > (this.nextSkitter ?? 30)) this.env("skitter", 0.6), (this.nextSkitter = t + 40 + Math.random() * 50);
+    // (la cucaracha camina en silencio)
     if ((doing === "draw" || (this.mode === "work" && ch.arrived)) && t > (this.nextScribble || 0)) {
       this.env("scribble");
       this.nextScribble = t + 0.5 + Math.random() * 0.8;
