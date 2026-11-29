@@ -1,6 +1,6 @@
 // Service worker: permite instalar la app y abrirla sin conexión.
 // Siempre intenta la red primero (para recibir actualizaciones) y usa la copia guardada si falla.
-const CACHE = "duende-web-v4";
+const CACHE = "duende-web-v5";
 const SHELL = ["./", "index.html", "style.css", "web.css", "app.js", "cloud.js", "scene.js", "voice.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
