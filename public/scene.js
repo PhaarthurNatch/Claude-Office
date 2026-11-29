@@ -777,7 +777,8 @@ const ROOM2 = { x0: 0, x1: 96, y0: 96, y1: 192 }; // del mismo tamaño que el s�
 const DOOR = { x0: 44, x1: 56, h: 28 };
 const DOOR_IN = { x: 50, y: 90 }; // delante de la puerta, en su cuarto
 const DOOR_OUT = { x: 50, y: 103 }; // delante de la puerta, en el cuarto de las escaleras
-const STAIR_LIGHT = { x: 1, y: 106, z: 62 }; // luz que se cuela bajo la puerta de arriba de la escalera
+const STAIR_LIGHT = { x: 1, y: 106, z: 62 };
+const BULB2 = { x: 56, y: 146, z: 50 }; // la bombilla del cuarto de las escaleras // luz que se cuela bajo la puerta de arriba de la escalera
 const roomOf = (p) => (p.y > 96 ? 2 : 1);
 // dónde gotean los tubos (uniones del tubo de la pared izquierda y el tubo de arriba a la derecha)
 const DRIPS = [
@@ -894,6 +895,7 @@ export class Scene {
     this.nudge = { x: 0, y: 0, vx: 0, vy: 0 }; // empujoncito visual (golpes y caricias)
     this.push = null; // empujón de verdad por el piso (golpes)
     this.lamp = { ang: 0, av: 0 }; // la bombilla se mece si la tocas
+    this.lamp2 = { ang: 0, av: 0 }; // la del cuarto de las escaleras
     this.lampOnUntil = 0; // sin energía, el interruptor la prende un minuto
     this.lightSwitch = true; // el interruptor de la pared (encendido / apagado)
     this.bee = { x: 30, y: 60, z: 40, tx: 50, ty: 40, tz: 35, mode: "wander", nextTarget: 0, nextSting: 90 + Math.random() * 120, until: 0 };
@@ -1531,8 +1533,10 @@ export class Scene {
     }
     if (Math.abs(this.lamp.av) > 1.2 && t > (this.nextCreak || 0)) this.env("creak"), (this.nextCreak = t + 0.7);
     // la bombilla colgando: péndulo que se va frenando
-    this.lamp.av += (-16 * Math.sin(this.lamp.ang) - 0.9 * this.lamp.av) * dt;
-    this.lamp.ang += this.lamp.av * dt;
+    for (const l of [this.lamp, this.lamp2]) {
+      l.av += (-16 * Math.sin(l.ang) - 0.9 * l.av) * dt;
+      l.ang += l.av * dt;
+    }
     // empujoncito visual (resorte que vuelve a su lugar)
     const nd = this.nudge;
     nd.vx += (-70 * nd.x - 9 * nd.vx) * dt;
@@ -1878,7 +1882,7 @@ export class Scene {
       if (quick && p.lightSw) return this.flipSwitch();
       if (quick && p.padlock) return this.unlock();
       if (quick && p.door) return this.toggleDoor();
-      if (quick && p.lamp) return this.touchLamp(e.clientX, e.clientY);
+      if (quick && p.lamp) return this.touchLamp(e.clientX, e.clientY, p.lamp);
       if (quick && p.micro) return this.exitMicro();
       if (quick && p.roach) return this.squashRoach();
       if (quick && p.on && this.activity === "vr" && this.ch.spot === "vr" && this.mode === "life") return this.freeVR();
@@ -2592,12 +2596,12 @@ export class Scene {
     // la pared entre los dos cuartos (con la puerta), y lo que hay en el cuarto de las escaleras
     b.tag = 2;
     this.drawSharedWall(b);
-    this.drawStairs(b);
-    if (inRoom2) this.drawCharacter(b);
+    this.drawRoom2(b, inRoom2);
     b.tag = 0;
 
     this.applyLight(b);
     this.drawBulb(b);
+    this.drawBulb(b, 2);
     this.drawParticles(b);
     this.drawBee(b);
     this.drawEmote(b);
@@ -2663,11 +2667,90 @@ export class Scene {
   }
 
   // Escalera de madera junto a la pared, subiendo hacia atrás
+  // Lo que hay en el cuarto de las escaleras, de atrás hacia adelante (él se ordena entre las cosas)
+  drawRoom2(b, withCharacter) {
+    const items = [];
+    const add = (depth, draw) => items.push({ depth, draw });
+    const pipe = M("#5c636b", { rim: "#8a929b" });
+    // tubos por la pared izquierda: uno arriba a lo largo y uno que baja en la esquina de atrás, con una llave
+    add(0, () => {
+      box(b, 0, 97, 0, 3, 3, 66, pipe);
+      box(b, 0, 96, 64, 3, 96, 3, pipe);
+      box(b, 0, 150, 64, 4, 4, 3, M("#454b52"));
+      const [vx, vy] = proj(3.5, 98.5, 34);
+      ellipse(b, vx, vy, 2.6, 2.6, col("#7a1f1b"));
+      ellipse(b, vx, vy, 1.2, 1.2, col("#b33a30"));
+    });
+    add(1, () => this.drawStairs(b));
+    // barriles junto a la pared de atrás
+    for (const [x, y] of [[80, 104], [88, 112], [70, 106]]) add(x + y, () => this.drawBarrel(b, x, y));
+    // cajas de madera con cosas
+    add(78 + 126, () => this.drawCrate(b, 74, 122, 12, 10, 9, "botellas"));
+    add(78 + 140, () => this.drawCrate(b, 76, 134, 12, 10, 8, "trapos"));
+    add(80 + 128, () => this.drawCrate(b, 76, 124, 9, 8, 7, null, 9));
+    add(84 + 170, () => this.drawCrate(b, 82, 166, 10, 12, 8, "latas"));
+    if (withCharacter) {
+      const ch = this.ch;
+      add(ch.x + ch.y + 0.5, () => this.drawCharacter(b));
+    }
+    items.sort((a, c) => a.depth - c.depth);
+    for (const it of items) it.draw();
+  }
+
+  drawBarrel(b, x, y) {
+    const [cx, cy] = proj(x, y, 0);
+    const H = 15;
+    const r = (k) => 5 + Math.sin((k / H) * Math.PI) * 0.8; // panzoncito al medio
+    for (let k = 0; k <= H; k++) ellipse(b, cx, cy - k, r(k) + 0.8, r(k) * 0.5 + 0.6, col("#1c1c1c"));
+    for (let k = 0; k <= H; k++) {
+      const R = r(k);
+      for (let dx = -Math.ceil(R); dx <= Math.ceil(R); dx++) {
+        let c = dx < -R * 0.4 ? "#8a5d36" : dx > R * 0.4 ? "#4e3420" : "#6b4a2e";
+        if (k === 2 || k === H - 2) c = dx < -R * 0.4 ? "#9aa0a6" : "#5a6068"; // aros de metal
+        if (Math.abs(dx) % 3 === 0 && k !== 2 && k !== H - 2) c = "#3e2a1a"; // tablas
+        b.set(cx + dx, cy - k, col(c));
+      }
+    }
+    ellipse(b, cx, cy - H, r(H) + 0.3, r(H) * 0.5 + 0.2, col("#3e2a1a"));
+    ellipse(b, cx, cy - H, r(H) - 0.6, r(H) * 0.5 - 0.3, col("#7a5534"));
+  }
+
+  drawCrate(b, x, y, w, d, h, stuff, z = 0) {
+    const wood = M("#7a5a36", { rim: "#a07a4e" });
+    box(b, x, y, z, w, d, h, {
+      ...wood,
+      rightFn: (X, yy, zz) => (Math.abs(zz - z - h / 2) < 0.6 || yy - y < 0.8 || y + d - yy < 0.8 ? col("#4a3420") : col("#6a4c2c")),
+      leftFn: (xx, Y, zz) => (Math.abs(zz - z - h / 2) < 0.6 || xx - x < 0.8 || x + w - xx < 0.8 ? col("#4a3420") : col("#7a5a36")),
+    });
+    // lo que asoma arriba
+    const [tx, ty] = proj(x + w / 2, y + d / 2, z + h);
+    if (stuff === "botellas") {
+      for (const [dx, c] of [[-3, "#2e6b3a"], [0, "#6b3a2e"], [3, "#2e4f6b"]]) for (let k = 1; k <= 4; k++) b.set(tx + dx, ty - k, col(k === 4 ? "#c9c4b6" : c));
+    } else if (stuff === "trapos") {
+      ellipse(b, tx, ty - 1, 4, 1.6, col("#8a7f6a"));
+      ellipse(b, tx + 1, ty - 2, 2.5, 1, col("#a89a80"));
+    } else if (stuff === "latas") {
+      for (const dx of [-3, 1]) for (let k = 1; k <= 3; k++) b.set(tx + dx, ty - k, col("#9aa0a6")), b.set(tx + dx + 1, ty - k, col("#6a7078"));
+    }
+  }
+
+  // Escalera de madera abierta (se ve el espacio de abajo, con cajas guardadas)
   drawStairs(b) {
     const wood = M("#5e4229", { rim: "#8a6a48" });
     const n = 12;
     const depth = (191 - 100) / n;
-    for (let k = n - 1; k >= 0; k--) box(b, 0, 191 - depth * (k + 1), 0, 18, depth, 5 * (k + 1), wood);
+    // lo guardado debajo de la escalera
+    this.drawCrate(b, 3, 160, 10, 10, 7, "latas");
+    this.drawCrate(b, 3, 146, 9, 9, 6, null);
+    this.drawBarrel(b, 9, 132);
+    // peldaños (solo la tabla de arriba) y un poste atrás
+    box(b, 15, 100, 0, 2.5, 2.5, 60, wood);
+    for (let k = n - 1; k >= 0; k--) box(b, 0, 191 - depth * (k + 1), 5 * (k + 1) - 1.6, 18, depth, 1.6, wood);
+    // la viga del costado que sostiene los peldaños
+    fillX(b, 18, 100, 191, 0, 61, (X, y, z) => {
+      const top = (5 * (191 - y)) / depth;
+      return z <= top && z > top - 4 ? (z > top - 1 ? col("#8a6a48") : col("#4a3420")) : 0;
+    });
   }
 
   drawWalls(b) {
@@ -3426,6 +3509,7 @@ export class Scene {
     const mask = b.mask;
     const dark = lerp(0.84, 0.48, level);
     const [lx, ly] = this.bulbScreen();
+    const [lx2, ly2] = this.bulbScreen(2);
     const flicker = level;
     const d = b.d;
     for (let y = 0; y < b.h; y++) {
@@ -3434,13 +3518,22 @@ export class Scene {
         const v = d[i];
         if (v === BG) continue;
         if (mask[i] === 2) {
-          // cuarto de las escaleras: oscuro, con la luz tibia que baja desde la puerta de arriba
-          let r2 = (v & 255) * 0.36;
-          let g2 = ((v >>> 8) & 255) * 0.36;
-          let b2 = ((v >>> 16) & 255) * 0.42;
+          // cuarto de las escaleras: su propia bombilla (con el mismo interruptor) y la luz tibia de arriba
+          let r2 = (v & 255) * (1 - dark);
+          let g2 = ((v >>> 8) & 255) * (1 - dark);
+          let b2 = ((v >>> 16) & 255) * (1 - dark * 0.9);
+          if (on) {
+            const dd = Math.hypot(x - lx2, (y - ly2 - 26) * 0.9);
+            if (dd < 96) {
+              const f = (Math.floor((1 - dd / 96) ** 1.6 * 6 + bayer(x, y)) / 6) * flicker;
+              r2 += (v & 255) * f * 1.1 + 40 * f;
+              g2 += ((v >>> 8) & 255) * f * 1.0 + 30 * f;
+              b2 += ((v >>> 16) & 255) * f * 0.6 + 8 * f;
+            }
+          }
           const dist2 = Math.hypot(x - sx2, (y - sy2 - 34) * 0.8);
-          if (dist2 < 90) {
-            const f = Math.floor((1 - dist2 / 90) ** 1.5 * 5 + bayer(x, y)) / 5;
+          if (dist2 < 60) {
+            const f = (Math.floor((1 - dist2 / 60) ** 1.5 * 5 + bayer(x, y)) / 5) * 0.6;
             r2 += (v & 255) * f * 0.9 + 34 * f;
             g2 += ((v >>> 8) & 255) * f * 0.75 + 22 * f;
             b2 += ((v >>> 16) & 255) * f * 0.4 + 4 * f;
@@ -3491,10 +3584,12 @@ export class Scene {
   }
 
   // Dónde está la bombilla en la pantalla (se mece colgando de su cable).
-  bulbScreen() {
-    const [cx, cy] = proj(BULB.x, BULB.y, 72);
-    const L = 72 - BULB.z;
-    return [cx + Math.sin(this.lamp.ang) * L, cy + Math.cos(this.lamp.ang) * L];
+  bulbScreen(which = 1) {
+    const B = which === 2 ? BULB2 : BULB;
+    const lamp = which === 2 ? this.lamp2 : this.lamp;
+    const [cx, cy] = proj(B.x, B.y, 72);
+    const L = 72 - B.z;
+    return [cx + Math.sin(lamp.ang) * L, cy + Math.cos(lamp.ang) * L];
   }
 
   padlockAt(cx, cy) {
@@ -3632,18 +3727,22 @@ export class Scene {
     this.lastInteraction = this.t;
   }
 
+  // ¿Qué bombilla tocaste? (1 o 2; 0 si ninguna)
   lampAt(cx, cy) {
     const [x, y] = this.toLow(cx, cy);
-    const [bx, by] = this.bulbScreen();
-    return Math.hypot(x - bx, y - by) < 7;
+    for (const w of [1, 2]) {
+      const [bx, by] = this.bulbScreen(w);
+      if (Math.hypot(x - bx, y - by) < 7) return w;
+    }
+    return 0;
   }
 
   // Tocar la bombilla: se mece, saltan chispas y parpadea. Sin energía, se prende un minuto.
-  touchLamp(cx, cy) {
+  touchLamp(cx, cy, which = 1) {
     const t = this.t;
     const [x] = this.toLow(cx, cy);
-    const [bx, by] = this.bulbScreen();
-    this.lamp.av += (x < bx ? 1 : -1) * (2.5 + Math.random());
+    const [bx, by] = this.bulbScreen(which);
+    (which === 2 ? this.lamp2 : this.lamp).av += (x < bx ? 1 : -1) * (2.5 + Math.random());
     for (let i = 0; i < 7; i++) this.spawn("spark2", bx, by);
     this.sfx("zap");
     navigator.vibrate?.(8);
@@ -3651,9 +3750,10 @@ export class Scene {
     this.lastInteraction = t;
   }
 
-  drawBulb(b) {
-    const [cx, cy] = proj(BULB.x, BULB.y, 72);
-    const [bx, by] = this.bulbScreen();
+  drawBulb(b, which = 1) {
+    const B = which === 2 ? BULB2 : BULB;
+    const [cx, cy] = proj(B.x, B.y, 72);
+    const [bx, by] = this.bulbScreen(which);
     const n = Math.ceil(Math.hypot(bx - cx, by - cy));
     for (let i = 0; i < n - 2; i++) b.set(lerp(cx, bx, i / n), lerp(cy, by, i / n), col("#151515"));
     const on = this.lightLevel() > 0.5;
