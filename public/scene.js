@@ -63,6 +63,9 @@ const M = (base, extra = {}) => ({ top: shade(base, 0.16), left: base, right: sh
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const bayer = (x, y) => (BAYER[((y & 3) << 2) | (x & 3)] + 0.5) / 16;
+// tomando agua: 0–0.45 manos en el plato, 0.45–0.6 subiendo, 0.6–1 en la boca
+const scoopPhase = (t) => (t * 0.6) % 1;
+
 function hash(a, b = 0) {
   let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -84,17 +87,23 @@ class Buf {
     this.d = new Uint32Array(this.img.data.buffer);
     this.mask = new Uint8Array(w * h); // 2 = pixel del cuarto de las escaleras
     this.tag = 0;
+    this.clip = 0; // 1: lo que se dibuja es del primer cuarto (la pared y lo del cuarto de adelante lo tapan)
   }
   set(x, y, c) {
     x = Math.floor(x);
     y = Math.floor(y);
-    if (c && x >= 0 && y >= 0 && x < this.w && y < this.h) (this.d[y * this.w + x] = c), (this.mask[y * this.w + x] = this.tag);
+    if (c && x >= 0 && y >= 0 && x < this.w && y < this.h) {
+      const i = y * this.w + x;
+      if (this.clip === 1 && this.mask[i] === 2) return;
+      (this.d[i] = c), (this.mask[i] = this.tag);
+    }
   }
   dim(x, y, f) {
     x = Math.floor(x);
     y = Math.floor(y);
     if (x >= 0 && y >= 0 && x < this.w && y < this.h) {
       const i = y * this.w + x;
+      if (this.clip === 1 && this.mask[i] === 2) return;
       this.d[i] = tweak(this.d[i], -f);
     }
   }
@@ -290,7 +299,8 @@ export function buildSprite(o = {}) {
     const Y = y + SY;
     if (c && X >= 0 && Y >= 0 && X < W && Y < H) g[Y * W + X] = c;
   };
-  const U = (x, y, c) => P(x, y + bob + drop, c); // parte de arriba (baja si está agachado)
+  const lean = o.lean || 0; // se inclina hacia adelante (empujando)
+  const U = (x, y, c) => P(x + lean, y + bob + drop + Math.abs(lean), c); // parte de arriba (baja si está agachado)
   // un brazo con su contorno oscuro (si pasa por delante de la cabeza o el cuerpo igual se distingue)
   const limb = (pts, c) => {
     const on = new Set(pts.map(([x, y]) => `${x},${y}`));
@@ -430,7 +440,7 @@ export function buildSprite(o = {}) {
   } else {
     // El brazo de siempre solo se dibuja si ese lado no está haciendo otra cosa
     // (así no queda una mano "de más" colgando del mismo lado).
-    const busy = !back && ["hold", "eat", "tryopen", "push"].includes(arm); // las dos manos ocupadas
+    const busy = (!back && ["hold", "eat", "tryopen", "scoop"].includes(arm)) || arm === "push" || arm === "grab"; // las dos manos ocupadas
     if (!special && !busy && arm !== "ear" && (arm !== "reach" || back)) leftArm(); // izquierdo: oreja al tubo o mano arriba
     if (!special && (arm === "none" || arm === "ear" || back)) rightArm(); // derecho: saludar, hablar, pensar, cariño, espejo
     if (arm === "pet" && !back) {
@@ -492,6 +502,16 @@ export function buildSprite(o = {}) {
     for (const [x, y] of arms) U(x, y, PAL.g), U(25 - x, y === arms[5][1] ? y - 1 + 2 * w : y, PAL.G);
   }
 
+  if (back && arm === "push") {
+    // de espaldas, empujando: los brazos asoman estirados hacia adelante
+    limb([[15, 17], [16, 17], [17, 17], [18, 17], [19, 17]], PAL.g);
+    limb([[16, 15], [17, 15], [18, 15], [19, 15], [20, 15]], PAL.G);
+  }
+  if (back && arm === "grab") {
+    // de espaldas a la repisa: el brazo sube por el lado de la cabeza
+    limb([[9, 16], [8, 15], [7, 14], [6, 13], [5, 12], [5, 11], [5, 10]], PAL.g);
+    if (o.item) foodPx(4, 5, o.item);
+  }
   if (!back) {
     // Brazos de acción delante del cuerpo (con contorno, para que se vean sobre la cabeza y la cara)
     if (arm === "wave") {
@@ -525,9 +545,32 @@ export function buildSprite(o = {}) {
       limb([[16, 16], [16, 15], [15 + sh, 14]], PAL.G);
       foodPx(11 + sh, 11, o.item);
     } else if (arm === "push") {
-      // brazos estirados empujando
-      limb([[9, 16], [8, 16], [7, 16], [6, 16]], PAL.g);
-      limb([[16, 16], [17, 16], [18, 16], [19, 16]], PAL.G);
+      // los dos brazos estirados hacia adelante, con las manos en la caja
+      limb([[15, 17], [16, 17], [17, 17], [18, 17], [19, 17]], PAL.g);
+      limb([[16, 15], [17, 15], [18, 15], [19, 15], [20, 15]], PAL.G);
+    } else if (arm === "grab") {
+      // estira el brazo hacia arriba (a la repisa); si ya lo tiene, lo trae en la mano
+      limb([[9, 16], [8, 15], [8, 14], [7, 13], [7, 12], [6, 11]], PAL.g);
+      rightArm();
+      if (o.item) foodPx(4, 6, o.item);
+    } else if (arm === "scoop") {
+      // mete las manos juntas al plato y se las lleva a la boca
+      const ph = scoopPhase(t);
+      const water = col("#8fd0ff");
+      if (ph < 0.45) {
+        limb([[9, 16], [9, 17], [10, 18], [11, 19]], PAL.g);
+        limb([[16, 16], [16, 17], [15, 18], [14, 19]], PAL.G);
+        if (ph > 0.3) U(12, 19, water), U(13, 19, water);
+      } else if (ph < 0.6) {
+        limb([[9, 16], [10, 17], [11, 17]], PAL.g);
+        limb([[16, 16], [15, 17], [14, 17]], PAL.G);
+        U(12, 16, water), U(13, 16, water);
+      } else {
+        limb([[9, 16], [10, 15], [11, 14]], PAL.g);
+        limb([[16, 16], [15, 15], [14, 14]], PAL.G);
+        if (ph < 0.85) U(12, 14, water), U(13, 14, water);
+        if (ph < 0.75 && Math.floor(t * 8) % 2) U(12 + (Math.floor(t * 3) % 2), 15 + (Math.floor(t * 8) % 3), water); // gotitas
+      }
     }
 
     // Cara: ojos negros grandes y separados, boca chiquita
@@ -945,7 +988,7 @@ const ACTIVITIES = {
   dust: { spot: "light", label: "mirando el polvo flotar", arm: "reach" },
   corner: { spot: "corner", label: "en el rincón" },
   sleep: { spot: "bed", label: "durmiendo", sleep: true },
-  drink: { spot: "drink", label: "tomando agüita", lap: true },
+  drink: { spot: "drink", label: "tomando agüita", lap: true, arm: "scoop" },
   dive: { spot: "dive", label: "buceando en su platito", thoughts: "sea" },
   mirror: { spot: "mirror", label: "con su espejito", arm: "mirror" },
   mourn: { spot: "mourn", label: "llorando por su cucaracha", mood: "cry" },
@@ -1613,20 +1656,21 @@ export class Scene {
     if (t > this.nextDust) {
       // polvo flotando bajo cada bombilla prendida (la de la despensa, solo si la estás mirando)
       const bulbs = [];
-      if (this.lightLevel(1) > 0 && !this.showUpper) bulbs.push([BULB, 0]);
-      if (this.lightLevel(2) > 0 && !this.showUpper) bulbs.push([BULB2, 0]);
-      if (this.lightLevel(3) > 0 && this.showUpper && Math.random() < 0.3) bulbs.push([BULB3, UP]); // la de la despensa tiene menos polvo
-      for (const [B, z0] of bulbs) {
+      if (this.lightLevel(1) > 0 && !this.showUpper) bulbs.push([BULB, 0, 1]);
+      if (this.lightLevel(2) > 0 && !this.showUpper) bulbs.push([BULB2, 0, 2]);
+      if (this.lightLevel(3) > 0 && this.showUpper && Math.random() < 0.3) bulbs.push([BULB3, UP, 3]); // la de la despensa tiene menos polvo
+      for (const [B, z0, room] of bulbs) {
         const a = Math.random() * Math.PI * 2;
         const r = Math.random() * 14;
         const [dx, dy] = proj(B.x + Math.cos(a) * r, B.y + Math.sin(a) * r, z0 + 8 + Math.random() * 40);
-        this.spawn("dust", dx, dy);
+        this.spawn("dust", dx, dy, room);
       }
       this.nextDust = t + (doing === "dust" ? 0.08 : 0.22);
     }
 
     this.updateRoach(dt, doing);
     this.updateRat(dt);
+    this.updateFalling(dt);
     // cuando él cambia de cuarto, la app mueve la vista para allá
     const room = ch.level ? 3 : ch.y > 106 ? 2 : 1; // (asomarse por la puerta no cuenta)
     if (room !== this.camRoom) {
@@ -1745,7 +1789,7 @@ export class Scene {
       // la gota llega al piso: salpica en el charquito
       if (p.type === "drip" && p.y >= p.floorY) {
         p.life = p.max;
-        for (let i = 0; i < 3; i++) this.spawn("splash", p.x, p.floorY);
+        for (let i = 0; i < 3; i++) this.spawn("splash", p.x, p.floorY, 1);
       }
     }
     this.particles = this.particles.filter((p) => p.life < p.max);
@@ -1801,7 +1845,7 @@ export class Scene {
     const [sx, sy] = proj(src.x, src.y, src.z);
     const [, fy] = proj(src.x, src.y, 0);
     // primero se va formando colgada del tubo; después cae
-    this.particles.push({ type: "drip", x: sx, y: sy, vx: 0, vy: 0, grav: 220, life: 0, max: 3.5, seed: Math.random() * 10, floorY: fy, hold: 0.5 });
+    this.particles.push({ type: "drip", room: 1, x: sx, y: sy, vx: 0, vy: 0, grav: 220, life: 0, max: 3.5, seed: Math.random() * 10, floorY: fy, hold: 0.5 });
   }
 
   // Una abejita que vuela por el sótano. De vez en cuando le pica.
@@ -1874,6 +1918,12 @@ export class Scene {
   drawBee(b) {
     if (this.showUpper) return; // mirando la despensa, los cuartos de abajo no se ven
     const be = this.bee;
+    b.clip = be.y > 96 ? 0 : 1; // en el primer cuarto, la pared la tapa
+    this.drawBeeAt(b, be);
+    b.clip = 0;
+  }
+
+  drawBeeAt(b, be) {
     const [x, y] = proj(be.x, be.y, be.z);
     const [sx, sy] = proj(be.x, be.y, 0);
     b.dim(sx, sy, 0.25);
@@ -1918,36 +1968,241 @@ export class Scene {
     a.dir = dx - dy < 0 ? -1 : 1;
   }
 
+  ratZ() {
+    const r = this.rat;
+    return (r.level ? UP : r.onStairs ? stairZ(r.y) : 0) + (r.climb || 0);
+  }
+
   ratAt(cx, cy) {
     const r = this.rat;
+    if (this.showUpper !== (roomOf(r) === 3) || this.behindWall(cx, cy, roomOf(r))) return false;
     const [x, y] = this.toLow(cx, cy);
-    const [rx, ry] = proj(r.x, r.y, 0);
+    const [rx, ry] = proj(r.x, r.y, this.ratZ());
     return Math.hypot(x - rx, y - (ry - 1)) < 5;
   }
 
-  // La tocas: chilla y sale corriendo
+  // Camino de la rata de un cuarto a otro (por la puerta o por la escalera)
+  ratRoute(from, to) {
+    const R12 = [{ ...DOOR_IN, level: 0 }, { ...DOOR_OUT, level: 0 }];
+    const R21 = [{ ...DOOR_OUT, level: 0 }, { ...DOOR_IN, level: 0 }];
+    const R23 = [{ ...ST_APPROACH, level: 0 }, { ...ST_FOOT, level: 0, stairs: true }, { ...ST_TOP, level: 0, stairs: true }, { ...ST_IN, level: 1 }];
+    const R32 = [{ ...ST_IN, level: 1 }, { ...ST_TOP, level: 0, stairs: true }, { ...ST_FOOT, level: 0, stairs: true }, { ...ST_APPROACH, level: 0 }];
+    const legs = { "1,2": R12, "2,1": R21, "2,3": R23, "3,2": R32, "1,3": [...R12, ...R23], "3,1": [...R32, ...R21] };
+    return from === to ? [] : legs[`${from},${to}`];
+  }
+
+  ratRoomPoint(room) {
+    if (room === 2) return { x: 24 + Math.random() * 64, y: 104 + Math.random() * 80, level: 0 };
+    return { x: 14 + Math.random() * 74, y: 18 + Math.random() * 70, level: room === 3 ? 1 : 0 };
+  }
+
+  // Avanza por su camino; true cuando llegó
+  ratMove(dt, speed) {
+    const r = this.rat;
+    const p = r.path[0];
+    if (!p) return true;
+    if (p.level === 1) (r.level = 1), (r.onStairs = false);
+    else if (p.stairs) (r.level = 0), (r.onStairs = true);
+    else if (!r.onStairs || p.y > 180) (r.level = 0), (r.onStairs = false);
+    const dx = p.x - r.x;
+    const dy = p.y - r.y;
+    const dist = Math.hypot(dx, dy);
+    r.frame += dt * 10;
+    if (dist < 0.5) {
+      r.path.shift();
+      if (!p.stairs && p.level === 0 && p.y > 180) r.onStairs = false;
+      return !r.path.length;
+    }
+    const step = Math.min(dist, speed * dt);
+    r.x += (dx / dist) * step;
+    r.y += (dy / dist) * step;
+    r.dir = dx - dy < 0 ? -1 : 1;
+    return false;
+  }
+
+  // La tocas: chilla y se va a esconder detrás de algo (o detrás de él, si está cerca)
   scareRat() {
     const r = this.rat;
     this.env("squeak");
-    r.fleeUntil = this.t + 1.5;
+    if (r.carry) {
+      // suelta lo que llevaba
+      this.dropItem(r.carry, { x: r.x, y: r.y, level: r.level, onStairs: r.onStairs }, r.climb || 0);
+      r.carry = null;
+    }
+    if (r.job?.sl && r.job.phase !== "hide") r.job.sl = null;
+    const spot = this.ratHideSpot();
+    r.job = { phase: "hide", by: spot.by };
+    r.path = [spot];
     r.wait = 0;
-    this.animalTarget(r, r.y > 96 ? 2 : 1);
     this.lastInteraction = this.t;
+  }
+
+  ratHideSpot() {
+    const r = this.rat;
+    const ch = this.ch;
+    const room = roomOf(r);
+    // él está cerca: se esconde detrás de él (del lado de la pared)
+    if (roomOf(ch) === room && !this.toss && this.head.x > -100 && Math.hypot(ch.x - r.x, ch.y - r.y) < 32) {
+      return { x: clamp(ch.x - 4, 4, 92), y: clamp(ch.y - 4, room === 2 ? 100 : 4, room === 2 ? 188 : 92), level: room === 3 ? 1 : 0, by: "goblin" };
+    }
+    const B = this.box;
+    const spots = {
+      1: [{ x: 37, y: 13 }, { x: 5, y: 55 }], // detrás del balde, bajo la mesita del microondas
+      2: [{ x: 76, y: 101 }, { x: 72, y: 120 }, { x: 74, y: 131 }], // detrás de los barriles y las cajas
+      3: [{ x: 81, y: 81 }, { x: B.x + B.w / 2 - 3, y: B.y + B.d / 2 - 3 }], // detrás del saco de harina o de la caja
+    }[room];
+    const s2 = spots[Math.floor(Math.random() * spots.length)];
+    return { x: clamp(s2.x, 3, 93), y: s2.y, level: room === 3 ? 1 : 0 };
+  }
+
+  // Busca algo que comer: lo que hay en el piso, o (en la despensa) trepa a las repisas
+  ratForage() {
+    const r = this.rat;
+    const room = roomOf(r);
+    const floor = this.loose.filter((it) => roomOf(it) === room && !it.fz);
+    const shelf = room === 3 ? this.slots.filter((sl) => sl.full) : [];
+    if (!floor.length && !shelf.length) return false;
+    if (floor.length && (!shelf.length || Math.random() < 0.5)) {
+      const it = floor[Math.floor(Math.random() * floor.length)];
+      r.job = { phase: "go", it };
+      r.path = [{ x: clamp(it.x + 2, 3, 93), y: it.y + 1, level: it.level }];
+    } else {
+      const sl = shelf[Math.floor(Math.random() * shelf.length)];
+      r.job = { phase: "go", sl };
+      r.path = [sl.wall === "x" ? { x: 4.5, y: sl.a, level: 1 } : { x: sl.a, y: 4.5, level: 1 }];
+    }
+    return true;
+  }
+
+  ratDone() {
+    const r = this.rat;
+    r.job = null;
+    r.climb = 0;
+    r.path = [];
+    r.wait = 1 + Math.random() * 2;
+    r.nextForage = this.t + 25 + Math.random() * 35;
+  }
+
+  // Sin querer bota algo de al lado al piso
+  ratKnock(sl) {
+    const n = this.slots.find((q) => q.full && q !== sl && q.wall === sl.wall && q.level === sl.level && Math.abs(q.a - sl.a) < 5);
+    if (!n) return;
+    n.full = false;
+    const at = n.wall === "x" ? { x: 8 + Math.random() * 5, y: n.a, level: 1 } : { x: n.a, y: 8 + Math.random() * 5, level: 1 };
+    this.loose.push({ kind: n.kind, color: n.color, open: false, x: at.x, y: at.y, level: 1, fz: n.z + 4, vz: 10 });
+    this.env("squeak", 0.5);
+  }
+
+  ratCrumbs(n = 1) {
+    const r = this.rat;
+    const [x, y] = proj(r.x, r.y, this.ratZ());
+    for (let i = 0; i < n; i++) this.spawn("crumb", x + r.dir * 4, y - 2, roomOf(r));
   }
 
   updateRat(dt) {
     const r = this.rat;
-    const fleeing = this.t < r.fleeUntil;
-    this.moveAnimal(r, dt, fleeing ? 30 : 12, () => 0.8 + Math.random() * 3);
-    // a veces olfatea quieta
-    if (r.wait > 0 && Math.random() < dt * 0.4) r.sniff = this.t + 0.4;
+    const t = this.t;
+    if (r.job) return this.ratJob(dt);
+    if (r.wait > 0) {
+      r.wait -= dt;
+      if (Math.random() < dt * 0.4) r.sniff = t + 0.4; // a veces olfatea quieta
+      return;
+    }
+    if (!this.ratMove(dt, 12)) return;
+    // llegó: se queda un rato y elige otro lugar (o busca comida, o se cambia de cuarto si la puerta está abierta)
+    r.wait = 0.8 + Math.random() * 3;
+    if (t > (r.nextForage || 15) && Math.random() < 0.5 && this.ratForage()) return void (r.wait = 0);
+    const here = roomOf(r);
+    const nb = [];
+    if (this.doorOpen && here !== 3) nb.push(3 - here);
+    if (this.door2Open && here !== 1) nb.push(here === 2 ? 3 : 2);
+    const to = nb.length && Math.random() < 0.25 ? nb[Math.floor(Math.random() * nb.length)] : here;
+    r.path = [...this.ratRoute(here, to), this.ratRoomPoint(to)];
+  }
+
+  ratJob(dt) {
+    const r = this.rat;
+    const j = r.job;
+    const t = this.t;
+    const has = () => (j.sl ? j.sl.full : this.loose.includes(j.it));
+    if (Math.random() < dt * 0.6) r.sniff = t + 0.3;
+    if (j.phase === "go") {
+      if (!this.ratMove(dt, 14)) return;
+      if (!has()) return this.ratDone(); // ya no está
+      if (j.sl) j.phase = "up";
+      else Object.assign(j, { phase: "nibble", until: t + 1.5 + Math.random() * 2 });
+    } else if (j.phase === "up") {
+      // trepa por la pared hasta la repisa
+      r.climb = Math.min(j.sl.z + 1, (r.climb || 0) + 22 * dt);
+      r.frame += dt * 14;
+      if (r.climb >= j.sl.z + 1) {
+        Object.assign(j, { phase: "nibble", until: t + 1.5 + Math.random() * 2 });
+        if (Math.random() < 0.35) this.ratKnock(j.sl);
+      }
+    } else if (j.phase === "nibble") {
+      if (!has()) return j.sl ? (j.phase = "down") : this.ratDone();
+      if (Math.random() < dt * 3) this.ratCrumbs();
+      if (t < j.until) return;
+      if (Math.random() < 0.5) Object.assign(j, { phase: "eat", until: t + 4 + Math.random() * 3 }); // se lo come ahí mismo
+      else {
+        // se lo lleva
+        const src = j.sl || j.it;
+        r.carry = { kind: src.kind, color: src.color, open: false };
+        if (j.sl) j.sl.full = false;
+        else this.loose = this.loose.filter((q) => q !== j.it);
+        this.env("clink", 0.3);
+        j.phase = j.sl ? "down" : "run";
+        if (!j.sl) r.path = [this.ratHideSpot()];
+      }
+    } else if (j.phase === "eat") {
+      if (!has()) return j.sl ? (j.phase = "down") : this.ratDone();
+      if (Math.random() < dt * 4) this.ratCrumbs();
+      if (t > (r.nextMunch || 0)) (r.nextMunch = t + 1.4), this.env("munch", 0.25);
+      if (t < j.until) return;
+      if (j.sl) (j.sl.full = false), (j.phase = "down");
+      else (this.loose = this.loose.filter((q) => q !== j.it)), this.ratDone();
+    } else if (j.phase === "down") {
+      r.climb = Math.max(0, (r.climb || 0) - 30 * dt);
+      r.frame += dt * 14;
+      if (r.climb > 0) return;
+      if (!r.carry) return this.ratDone();
+      j.phase = "run";
+      const spot = this.ratHideSpot();
+      r.path = [spot.by === "goblin" ? { x: 81, y: 81, level: 1 } : spot];
+    } else if (j.phase === "run") {
+      if (this.ratMove(dt, 20)) Object.assign(j, { phase: "hidden", until: t + 5 + Math.random() * 3, eating: true });
+    } else if (j.phase === "hide") {
+      // asustada: baja de un salto si estaba arriba y corre a esconderse
+      if (r.climb > 0) return void (r.climb = Math.max(0, r.climb - 80 * dt));
+      if (this.ratMove(dt, 32)) Object.assign(j, { phase: "hidden", until: t + 4 + Math.random() * 3 });
+    } else if (j.phase === "hidden") {
+      if (j.eating) {
+        if (Math.random() < dt * 3) this.ratCrumbs();
+        if (t > (r.nextMunch || 0)) (r.nextMunch = t + 1.4), this.env("munch", 0.2);
+      }
+      if (t > j.until) (r.carry = null), this.ratDone();
+    }
   }
 
   drawRat(b) {
     const r = this.rat;
-    const [x, y] = proj(r.x, r.y, 0);
+    const z = this.ratZ();
+    const [x, y] = proj(r.x, r.y, z);
     const X = Math.round(x);
     const Y = Math.round(y);
+    if (r.climb > 0.5) {
+      // trepando por la pared: de pie, con la cola colgando
+      const [, fy] = proj(r.x, r.y, z - r.climb);
+      for (let k = -2; k <= 2; k++) b.dim(X + k, fy, 0.25);
+      const fur = col("#6a5a4e");
+      const up = Math.floor(r.frame) % 2;
+      for (let k = 1; k <= 6; k++) b.set(X, Y - k, fur), b.set(X + 1, Y - k, k > 1 && k < 6 ? col("#4a3e36") : fur);
+      b.set(X - 1, Y - 6 + up, col("#4a3e36")), b.set(X + 2, Y - 5 - up, col("#4a3e36")); // patitas agarradas
+      b.set(X, Y - 7, col("#d99a9a")), b.set(X + 1, Y - 8, col("#111111")); // oreja y ojo
+      for (let k = 0; k <= 3; k++) b.set(X + (k > 1 ? 1 : 0), Y + k, col("#c99a8a")); // cola
+      if (r.carry) b.set(X + 2, Y - 7, col(r.carry.color)), b.set(X + 2, Y - 8, col("#cfd4d8"));
+      return;
+    }
     const d = r.dir;
     const fur = col("#6a5a4e");
     const dark = col("#4a3e36");
@@ -1960,6 +2215,11 @@ export class Scene {
     b.set(X + 5 * d, Y - 1 - (this.t < (r.sniff || 0) && Math.floor(this.t * 20) % 2 ? 1 : 0), col("#d99a9a")); // nariz que olfatea
     for (let i = 4; i <= 8; i++) b.set(X - i * d, Y - 1 + (i > 6 ? 1 : 0), col("#c99a8a")); // cola
     b.set(X - 1 * d + (run ? 1 : 0), Y, dark), b.set(X + 2 * d - (run ? 1 : 0), Y, dark); // patitas
+    if (r.carry) {
+      // lo que se lleva, en la boca
+      const c = col(r.carry.color);
+      b.set(X + 6 * d, Y - 1, c), b.set(X + 6 * d, Y - 2, c), b.set(X + 7 * d, Y - 1, c), b.set(X + 7 * d, Y - 2, col("#cfd4d8"));
+    }
   }
 
   roachAt(cx, cy) {
@@ -2023,8 +2283,9 @@ export class Scene {
     r.dir = dx - dy < 0 ? -1 : 1;
   }
 
-  spawn(type, x, y) {
-    const p = { type, x, y, life: 0, vx: 0, vy: 0, max: 1, seed: Math.random() * 10 };
+  spawn(type, x, y, room = this.ch ? roomOf(this.ch) : 1) {
+    const p = { type, x, y, room, life: 0, vx: 0, vy: 0, max: 1, seed: Math.random() * 10 };
+    if (type === "crumb") Object.assign(p, { vx: (Math.random() - 0.5) * 10, vy: -6 - Math.random() * 6, max: 0.6, grav: 90 });
     if (type === "heart") Object.assign(p, { vx: (Math.random() - 0.5) * 10, vy: -14 - Math.random() * 6, max: 1.6 });
     if (type === "dust") Object.assign(p, { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, max: 3.5 });
     if (type === "z") Object.assign(p, { vx: -3 - Math.random() * 3, vy: -8, max: 2 });
@@ -2074,8 +2335,18 @@ export class Scene {
     return [((cx - rect.left) / rect.width) * LW, ((cy - rect.top) / rect.height) * LH];
   }
 
+  // ¿Ahí hay una pared (o algo del cuarto de adelante) tapando lo del primer cuarto?
+  behindWall(cx, cy, room) {
+    if (room !== 1) return false;
+    const [x, y] = this.toLow(cx, cy);
+    const X = Math.floor(x);
+    const Y = Math.floor(y);
+    return X >= 0 && Y >= 0 && X < LW && Y < LH && this.buf.mask[Y * LW + X] === 2;
+  }
+
   hitTest(cx, cy, pad = 0) {
     if (ACTIVITIES[this.activity]?.hidden && this.ch.spot === this.activity && this.mode === "life") return false;
+    if (this.behindWall(cx, cy, roomOf(this.ch))) return false;
     const [x, y] = this.toLow(cx, cy);
     const h = this.head;
     return Math.abs(x - h.x) < 14 + pad && y > h.y - 4 - pad && y < h.foot + 3 + pad;
@@ -2902,7 +3173,7 @@ export class Scene {
     const items = this.furnitureItems();
     for (const it of this.loose) if (roomOf(it) === 1) items.push({ depth: it.x + it.y, draw: () => this.drawFood(b, it) });
     if (this.roach.y <= 96) items.push({ depth: this.roach.x + this.roach.y, draw: () => this.drawRoach(b) });
-    if (this.rat.y <= 96) items.push({ depth: this.rat.x + this.rat.y, draw: () => this.drawRat(b) });
+    if (roomOf(this.rat) === 1) items.push({ depth: this.rat.x + this.rat.y, draw: () => this.drawRat(b) });
     // buceando, su cabeza queda encima del plato (se dibuja después del plato)
     const diving = this.ch.seat?.pose === "dive" && this.ch.sitT > 0.5 && !this.toss;
     if (where === 1) items.push({ depth: diving ? BOWL.x + BOWL.y + 0.5 : this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
@@ -2925,8 +3196,10 @@ export class Scene {
   finishFrame(b) {
     this.drawParticles(b);
     this.drawBee(b);
+    b.clip = roomOf(this.ch) === 1 ? 1 : 0;
     this.drawEmote(b);
     this.drawThought(b);
+    b.clip = 0;
 
     this.lowCtx.putImageData(b.img, 0, 0);
     const ctx = this.ctx;
@@ -3024,7 +3297,7 @@ export class Scene {
     add(80 + 128, () => this.drawCrate(b, 76, 124, 9, 8, 7, null, 9));
     add(84 + 170, () => this.drawCrate(b, 82, 166, 10, 12, 8, "latas"));
     if (this.roach.y > 96) add(this.roach.x + this.roach.y, () => this.drawRoach(b));
-    if (this.rat.y > 96) add(this.rat.x + this.rat.y, () => this.drawRat(b));
+    if (roomOf(this.rat) === 2) add(this.rat.x + this.rat.y, () => this.drawRat(b));
     for (const it of this.loose) if (roomOf(it) === 2) add(it.x + it.y, () => this.drawFood(b, it));
     if (withCharacter) {
       const ch = this.ch;
@@ -3162,6 +3435,7 @@ export class Scene {
       for (const [dx, dy] of [[-3, 0], [0, -1], [3, 0], [-1, 1], [2, 1]]) ellipse(b, cx + dx, cy + dy - 1, 1.4, 1, col("#a07a4a"));
     });
     for (const it of this.loose) if (roomOf(it) === 3) add(it.x + it.y, () => this.drawFood(b, it));
+    if (roomOf(this.rat) === 3) add(this.rat.x + this.rat.y, () => this.drawRat(b));
     if (withCharacter) {
       const ch = this.ch;
       add(ch.x + ch.y + 0.5, () => this.drawCharacter(b));
@@ -3208,11 +3482,12 @@ export class Scene {
 
   // Lo que hay suelto en el piso
   drawFood(b, it) {
-    const [px, py] = proj(it.x, it.y, this.floorAt(it.x, it.y, it.level));
+    const fl = this.floorAt(it.x, it.y, it.level);
+    const [px, py] = proj(it.x, it.y, fl);
     const X = Math.round(px);
     const Y = Math.round(py);
     for (let dx = -2; dx <= 2; dx++) b.dim(X + dx, Y, 0.35);
-    this.drawFoodPx(b, X, Y, it);
+    this.drawFoodPx(b, X, Y - Math.round(it.fz || 0), it);
   }
 
   // ---------- La comida de la despensa ----------
@@ -3346,7 +3621,9 @@ export class Scene {
       // si la caja se movió mientras llegaba, vuelve a ponerse detrás
       const B2 = this.box;
       if (Math.hypot(B2.x + B2.w / 2 - cx, B2.y + B2.d / 2 - cy) > 2) return this.pushBox(to, then);
-      Object.assign(m, { step: "push", arm: "push", label: "empujando la caja" });
+      // primero apoya las manos en la caja y se afirma; después empuja
+      this.mealWait(0.6, "push", () => Object.assign(m, { step: "push", arm: "push", lean: 1, label: "empujando la caja" }), "se afirma de la caja");
+      m.lean = 1;
     }, "va a empujar la caja");
   }
 
@@ -3354,8 +3631,8 @@ export class Scene {
     const m = this.meal;
     const top = this.boxTop(sl);
     const front = this.boxFront(sl);
-    m.anim = { from: up ? front : top, to: up ? top : front, b0: up ? 0 : this.box.h, b1: up ? this.box.h : 0, t0: this.t };
-    Object.assign(m, { step: "climb", then, arm: null, label: up ? "subiéndose a la caja" : "bajándose de la caja" });
+    m.anim = { up, from: up ? front : top, to: up ? top : front, h: this.box.h, t0: this.t, dur: up ? 1.4 : 1.1, landed: false };
+    Object.assign(m, { step: "climb", then, label: up ? "subiéndose a la caja" : "bajándose de la caja" });
     this.env("creak", 0.4);
   }
 
@@ -3369,10 +3646,19 @@ export class Scene {
       this.emote = { name: "q", color: col("#ffd36b"), start: this.t, until: this.t + 1.6 };
       return this.mealWait(1.2, null, () => (onBox ? this.mealClimb(sl, false, () => this.endMeal()) : this.endMeal()));
     }
-    this.mealWait(1, "reach", () => {
+    this.mealWait(0.8, "grab", () => {
+      if (!sl.full) return this.takeSlot(sl, onBox); // justo se lo llevaron
       sl.full = false;
       m.item = { kind: sl.kind, color: sl.color, open: false, from: sl };
       this.env("clink", 0.6);
+      this.mealWait(0.5, "grab", () => this.mealWait(0.35, "hold", () => this.afterTake(sl, onBox)));
+    }, sl.kind === "jar" ? "sacando un frasco" : "sacando una lata");
+  }
+
+  afterTake(sl, onBox) {
+    const m = this.meal;
+    const ch = this.ch;
+    {
       const down = (f) => (onBox ? this.mealClimb(sl, false, f) : f());
       if (sl.kind === "can") {
         // una lata: no la puede abrir
@@ -3380,32 +3666,34 @@ export class Scene {
           this.emote = { name: "q", color: col("#9a9a9a"), start: this.t, until: this.t + 1.6 };
           this.sfx("sad");
           if (Math.random() < 0.5) {
-            // la deja donde estaba
-            this.mealWait(0.8, "reach", () => {
+            // la deja donde estaba: la sube, la pone y baja la mano
+            this.mealWait(0.6, "grab", () => {
               if (!sl.full) (sl.full = true), (sl.kind = m.item.kind), (sl.color = m.item.color);
               else this.dropItem(m.item, onBox ? this.boxFront(sl) : ch);
               m.item = null;
               this.env("clink", 0.5);
-              down(() => this.endMeal());
+              this.mealWait(0.3, "grab", () => down(() => this.endMeal()));
             }, "dejando la lata en su lugar");
           } else {
-            // la deja en el piso
-            this.dropItem(m.item, onBox ? this.boxFront(sl) : ch);
+            // la suelta y cae al piso
+            this.dropItem(m.item, ch, 12 + (ch.boost || 0));
             m.item = null;
-            down(() => this.endMeal());
+            this.mealWait(0.6, null, () => down(() => this.endMeal()), "suelta la lata");
           }
         }, "tratando de abrir la lata");
       } else {
         down(() => this.openJar());
       }
-    }, sl.kind === "jar" ? "sacando un frasco" : "sacando una lata");
+    }
   }
 
   openJar() {
     this.mealWait(1.2, "tryopen", () => {
       this.meal.item.open = true;
       this.env("ting", 0.6);
-      this.eatItem();
+      // la tapa sale volando
+      for (let i = 0; i < 3; i++) this.spawn("spark2", this.head.x, this.head.y + 12);
+      this.mealWait(0.4, "hold", () => this.eatItem());
     }, "abriendo el frasco");
   }
 
@@ -3421,10 +3709,22 @@ export class Scene {
       m.follow = null;
       m.item = it;
       this.env("clink", 0.5);
+      // se agacha a recogerla
+      m.pose = "crouch";
+      return this.mealWait(0.5, "hold", () => {
+        m.pose = null;
+        this.afterPickup(it);
+      }, "recogiendo la lata");
+    }, it.kind === "jar" ? "va por el frasco" : "va por la lata");
+  }
+
+  afterPickup(it) {
+    const m = this.meal;
+    {
       if (!it.open) {
         if (it.kind === "jar") return this.openJar();
         return this.mealWait(2.5, "tryopen", () => {
-          this.dropItem(it, this.ch);
+          this.dropItem(it, this.ch, 12);
           m.item = null;
           this.sfx("sad");
           this.endMeal();
@@ -3433,20 +3733,26 @@ export class Scene {
       // una lata abierta: se la come así o la calienta en su microondas
       if (it.kind === "can" && this.reachableRooms().includes(1) && Math.random() < 0.5) return this.heatItem();
       this.eatItem();
-    }, it.kind === "jar" ? "va por el frasco" : "va por la lata");
+    }
   }
 
   heatItem() {
     const m = this.meal;
     this.mealWalk({ x: SPOTS.micro.x, y: SPOTS.micro.y, level: 0, view: "back", mirror: true }, () => {
-      m.inMicro = true;
+      // abre, la mete, cierra… espera… pitido, abre y la saca
       this.env("clunk");
-      this.mealWait(7, null, () => {
-        m.inMicro = false;
-        this.env("beep");
+      this.mealWait(0.6, "grab", () => {
+        m.inMicro = true;
         this.env("clunk");
-        this.eatItem();
-      }, "calentando la lata en el microondas");
+        this.mealWait(7, null, () => {
+          this.env("beep");
+          this.mealWait(0.5, "grab", () => {
+            m.inMicro = false;
+            this.env("clunk");
+            this.mealWait(0.5, "grab", () => this.mealWait(0.3, "hold", () => this.eatItem()));
+          }, "sacando la lata del microondas");
+        }, "calentando la lata en el microondas");
+      }, "metiendo la lata al microondas");
     }, "lleva la lata al microondas");
   }
 
@@ -3496,14 +3802,21 @@ export class Scene {
       const dx = P.to.x - B.x;
       const dy = P.to.y - B.y;
       const L = Math.hypot(dx, dy);
-      const sp = 7 * dt;
+      // empuja a tirones: fuerza, avanza, toma aire
+      const effort = Math.max(0, Math.sin(t * 5));
+      const sp = (2 + 9 * effort) * dt;
       if (L <= sp) {
         B.x = P.to.x;
         B.y = P.to.y;
         m.arm = null;
-        m.step = "idle";
+        m.lean = 0;
         this.env("thud", 0.4);
-        return P.then();
+        // se endereza y se sacude las manos
+        return this.mealWait(0.4, null, () => P.then(), "se sacude las manos");
+      }
+      if (effort > 0.9 && Math.random() < dt * 8) {
+        const [px, py] = proj(B.x + B.w / 2 - P.dx * B.w * 0.5, B.y + B.d / 2 - P.dy * B.d * 0.5, UP);
+        this.spawn("puff", px, py, 3); // polvito donde la caja raspa el piso
       }
       B.x += (dx / L) * sp;
       B.y += (dy / L) * sp;
@@ -3512,18 +3825,47 @@ export class Scene {
       ch.moving = true;
       ch.view = P.dx + P.dy >= 0 ? "front" : "back";
       ch.mirror = P.dx - P.dy < 0;
-      ch.frameT += dt;
+      ch.frameT += dt * (0.3 + effort);
       if (ch.frameT > 0.2) (ch.frameT = 0), (ch.frame = (ch.frame + 1) % 4);
       if (t > (m.nextScrape || 0)) (m.nextScrape = t + 0.9), this.env("creak", 0.25);
+      if (t > (m.nextGrunt || 0)) (m.nextGrunt = t + 2.5 + Math.random() * 2), this.sfx("grunt");
     } else if (m.step === "climb") {
       const A = m.anim;
-      const k = clamp((t - A.t0) / 0.6, 0, 1);
-      ch.x = lerp(A.from.x, A.to.x, k);
-      ch.y = lerp(A.from.y, A.to.y, k);
-      ch.boost = lerp(A.b0, A.b1, k) + Math.sin(k * Math.PI) * 4;
+      const k = clamp((t - A.t0) / A.dur, 0, 1);
+      const hold = m.item ? "hold" : null;
+      const seg = (a, b2) => clamp((k - a) / (b2 - a), 0, 1);
+      if (A.up) {
+        // manos en el borde y se agacha → se impulsa (rodilla arriba) → arrodillado arriba → se para
+        if (k < 0.25) Object.assign(m, { pose: "crouch", arm: "push", lean: 1 }), Object.assign(ch, A.from), (ch.boost = 0);
+        else if (k < 0.6) {
+          const q = ease(seg(0.25, 0.6));
+          Object.assign(m, { pose: "kneel", arm: "push", lean: 1 });
+          ch.x = lerp(A.from.x, A.to.x, q);
+          ch.y = lerp(A.from.y, A.to.y, q);
+          ch.boost = A.h * q + Math.sin(q * Math.PI) * 3;
+        } else if (k < 0.85) {
+          Object.assign(m, { pose: "kneel", arm: null, lean: 0 });
+          Object.assign(ch, { x: A.to.x, y: A.to.y, boost: A.h });
+          if (!A.landed) (A.landed = true), this.env("thud", 0.3);
+        } else Object.assign(m, { pose: "crouch", arm: null, lean: 0 });
+      } else {
+        // se agacha en el borde → salta → cae agachado → se para
+        if (k < 0.25) Object.assign(m, { pose: "crouch", arm: hold, lean: 0 }), (ch.boost = A.h);
+        else if (k < 0.65) {
+          const q = seg(0.25, 0.65);
+          Object.assign(m, { pose: hold ? "stand" : "flail", arm: hold, lean: 0 });
+          ch.x = lerp(A.from.x, A.to.x, q);
+          ch.y = lerp(A.from.y, A.to.y, q);
+          ch.boost = A.h * (1 - q) + Math.sin(q * Math.PI) * 5;
+        } else {
+          Object.assign(m, { pose: "crouch", arm: hold, lean: 0 });
+          Object.assign(ch, { x: A.to.x, y: A.to.y, boost: 0 });
+          if (!A.landed) (A.landed = true), this.env("thud", 0.5), this.spawn("puff", this.head.x, this.head.foot);
+        }
+      }
       if (k >= 1) {
-        ch.boost = A.b1;
-        this.env("thud", 0.3);
+        ch.boost = A.up ? A.h : 0;
+        Object.assign(m, { pose: null, arm: null, lean: 0 });
         next();
       }
     } else if (m.step === "eatwalk") {
@@ -3551,20 +3893,34 @@ export class Scene {
     if (!m) return;
     const ch = this.ch;
     if (ch.boost && m.slot && !this.toss) Object.assign(ch, this.boxFront(m.slot));
-    if (m.item) this.dropItem(m.item, m.inMicro ? { x: SPOTS.micro.x + 4, y: SPOTS.micro.y + 3, level: 0 } : ch);
+    if (m.item) this.dropItem(m.item, m.inMicro ? { x: SPOTS.micro.x + 4, y: SPOTS.micro.y + 3, level: 0 } : ch, m.inMicro ? 0 : 12 + (ch.boost || 0));
     this.meal = null;
     ch.boost = 0;
     if (this.activity === "pantry_eat") this.activityUntil = 0;
   }
 
-  dropItem(it, at) {
+  dropItem(it, at, h = 0) {
     let p = { x: at.x + (Math.random() - 0.5) * 6, y: at.y + 2 + Math.random() * 3, level: at.level ? 1 : 0 };
     if (at.onStairs) p = { x: 26 + Math.random() * 4, y: 182, level: 0 };
     const y0 = !p.level && at.y > 96 ? 100 : 4;
     p.x = clamp(p.x, 4, 92);
     p.y = clamp(p.y, y0, y0 + 88);
-    this.loose.push({ kind: it.kind, color: it.color, open: it.open, x: p.x, y: p.y, level: p.level });
-    this.env("clank", 0.4);
+    this.loose.push({ kind: it.kind, color: it.color, open: it.open, x: p.x, y: p.y, level: p.level, fz: h, vz: 0 });
+    if (!h) this.env("clank", 0.4);
+  }
+
+  // Lo que se cae: baja, rebota un poquito y suena
+  updateFalling(dt) {
+    for (const it of this.loose) {
+      if (!it.fz && !it.vz) continue;
+      it.vz = (it.vz || 0) - 260 * dt;
+      it.fz = (it.fz || 0) + it.vz * dt;
+      if (it.fz <= 0) {
+        it.fz = 0;
+        if (it.vz < -45) (it.vz = -it.vz * 0.3), this.env("clank", 0.5);
+        else it.vz = 0;
+      }
+    }
   }
 
   // ---------- Tocar la comida ----------
@@ -4222,8 +4578,10 @@ export class Scene {
     }
     // tomando agua: lengüetazos con la cabeza hacia el plato
     if (atSpot && act.lap) {
-      mouth = Math.sin(t * 9) > 0 ? 1 : 0;
-      if (Math.random() < 0.04) {
+      // mete las manos al plato y se las lleva a la boca
+      const ph = scoopPhase(t);
+      mouth = ph > 0.6 && Math.sin(t * 9) > 0 ? 1 : 0;
+      if (ph < 0.45 && Math.random() < 0.08) {
         const [bx, by] = proj(BOWL.x, BOWL.y, 2);
         this.spawn("bubble", bx + (Math.random() - 0.5) * 5, by);
       }
@@ -4235,6 +4593,7 @@ export class Scene {
       sprite = buildProne({ blink: ch.blink > 0, t, burn: this.burn, collar: !this.free, bruise: this.bruise });
     } else {
       let pose = seat ? seat.pose : ch.moving ? "walk" : "stand";
+      if (meal?.pose && !seat && this.mode === "life") pose = meal.pose;
       const frame = ch.frame;
       sprite = buildSprite({
         view: seat ? seat.view : ch.view,
@@ -4250,6 +4609,7 @@ export class Scene {
         mirrorAt: Math.floor(t / 5) % 2 ? "us" : "self", // a ratos te apunta con el espejo, a ratos se mira
         swing: seat && (act?.swing || this.activity === "wall") ? this.swingMode || "side" : null, // balancea los pies
         item: meal && !meal.inMicro ? meal.item : null,
+        lean: meal && this.mode === "life" ? meal.lean || 0 : 0,
         burn: this.burn,
         collar: !this.free,
         bruise: this.bruise,
@@ -4743,7 +5103,8 @@ export class Scene {
 
   drawParticles(b) {
     for (const p of this.particles) {
-      if (this.showUpper && (p.type === "drip" || p.type === "splash")) continue; // las goteras son de abajo
+      if (this.showUpper !== (p.room === 3)) continue; // lo de los pisos que no se ven
+      b.clip = p.room === 1 ? 1 : 0; // lo del primer cuarto queda detrás de la pared
       const k = p.life / p.max;
       const wob = Math.round(Math.sin(p.life * 5 + p.seed) * 1.5);
       if (p.type === "heart") glyph(b, "heart", p.x + wob - 2, p.y, col("#ff6b8a"), k < 0.7 ? col("#ffffff") : 0);
@@ -4776,8 +5137,9 @@ export class Scene {
         if (k < 0.8) b.set(p.x, p.y, col("#9fc3ff")), b.set(p.x + 1, p.y - 1, col("#9fc3ff")), b.set(p.x + 1, p.y + 1, col("#9fc3ff"));
       } else if (p.type === "dust") {
         if (Math.sin(k * Math.PI) > 0.3) b.set(p.x, p.y, col("#fff1b8"));
-      }
+      } else if (p.type === "crumb") b.set(p.x, p.y, col(p.seed > 5 ? "#a07a4a" : "#d8c040"));
     }
+    b.clip = 0;
   }
 
   drawEmote(b) {
