@@ -88,7 +88,8 @@ class Buf {
     this.mask = new Uint8Array(w * h); // 2 = pixel del cuarto de las escaleras
     this.tag = 0;
     this.clip = 0; // 1: lo que se dibuja es del primer cuarto (la pared y lo del cuarto de adelante lo tapan)
-    this.fade = 1; // < 1: se dibuja a medias (pixel por medio), para aparecer o desaparecer
+    this.lowZ = -Infinity; // los detalles sueltos (sin altura conocida) se van cuando el corte baja de esto
+    this.zref = null; // la fila de la pantalla donde está la altura 0 de lo que se dibuja (para cortarlo en altura)
   }
   set(x, y, c) {
     x = Math.floor(x);
@@ -96,7 +97,7 @@ class Buf {
     if (c && x >= 0 && y >= 0 && x < this.w && y < this.h) {
       const i = y * this.w + x;
       if (this.clip === 1 && this.mask[i] === 2) return;
-      if (this.fade < 1 && bayer(x, y) >= this.fade) return;
+      if (this.zref != null ? this.zref - y > ZCLIP + 0.5 : ZCLIP < this.lowZ) return;
       (this.d[i] = c), (this.mask[i] = this.tag);
     }
   }
@@ -106,7 +107,7 @@ class Buf {
     if (x >= 0 && y >= 0 && x < this.w && y < this.h) {
       const i = y * this.w + x;
       if (this.clip === 1 && this.mask[i] === 2) return;
-      if (this.fade < 1 && bayer(x, y) >= this.fade) return;
+      if (this.zref != null ? this.zref - y > ZCLIP + 0.5 : ZCLIP < this.lowZ) return;
       this.d[i] = tweak(this.d[i], -f);
     }
   }
@@ -129,6 +130,7 @@ function bounds(pts, b) {
 // Cara superior (plano z = Z).
 // Altura máxima que se dibuja (al cambiar de piso, las paredes crecen o se achican como la pared del medio)
 let ZCLIP = Infinity;
+const capZ = (z) => Math.min(z, ZCLIP); // el borde de arriba de una pared cortada
 
 function fillTop(b, x0, y0, x1, y1, z, fn) {
   if (z > ZCLIP) return;
@@ -141,7 +143,7 @@ function fillTop(b, x0, y0, x1, y1, z, fn) {
       const y = (s - a) / 2;
       if (x >= x0 && x < x1 && y >= y0 && y < y1) {
         const c = fn(x, y, z, px, py);
-        if (c && z <= ZCLIP && (b.fade >= 1 || bayer(px, py) < b.fade)) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
+        if (c && z <= ZCLIP) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
       }
     }
   }
@@ -155,7 +157,7 @@ function fillX(b, X, y0, y1, z0, z1, fn) {
       const z = (X + y) / 2 - (py + 0.5 - OY);
       if (y >= y0 && y < y1 && z >= z0 && z < z1) {
         const c = fn(X, y, z, px, py);
-        if (c && z <= ZCLIP && (b.fade >= 1 || bayer(px, py) < b.fade)) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
+        if (c && z <= ZCLIP) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
       }
     }
   }
@@ -169,7 +171,7 @@ function fillY(b, Y, x0, x1, z0, z1, fn) {
       const z = (x + Y) / 2 - (py + 0.5 - OY);
       if (x >= x0 && x < x1 && z >= z0 && z < z1) {
         const c = fn(x, Y, z, px, py);
-        if (c && z <= ZCLIP && (b.fade >= 1 || bayer(px, py) < b.fade)) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
+        if (c && z <= ZCLIP) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
       }
     }
   }
@@ -2201,6 +2203,15 @@ export class Scene {
   }
 
   drawRat(b) {
+    b.zref = proj(this.rat.x, this.rat.y, 0)[1];
+    try {
+      return this.drawRatPx(b);
+    } finally {
+      b.zref = null;
+    }
+  }
+
+  drawRatPx(b) {
     const r = this.rat;
     const z = this.ratZ();
     const [x, y] = proj(r.x, r.y, z);
@@ -3169,38 +3180,38 @@ export class Scene {
     if (this.camUp == null) this.camUp = this.upTarget;
     // k: 0 = se ven los cuartos de abajo, 1 = la despensa; en medio, unos se achican y la otra crece
     const k = this.camUp;
-    const ek = ease(k);
+    const ek = k; // igual que la pared del medio: la altura sigue a la cámara tal cual
     this.showUpper = k > 0.5;
     this.makeWallFns();
     const lowOn = k < 0.999;
     const upOn = k > 0.001;
     if (lowOn) {
       ZCLIP = k > 0.001 ? lerp(80, -1, ek) : Infinity;
-      b.fade = 1 - k;
+      b.lowZ = 10;
       this.drawLower(b, where);
     }
     if (upOn) {
       ZCLIP = k < 0.999 ? UP + lerp(-1, 80, ek) : Infinity;
-      b.fade = k;
+      b.lowZ = UP + 10;
       b.tag = 3;
       this.drawRoom3(b, where === 3);
       b.tag = 0;
     }
     ZCLIP = Infinity;
-    b.fade = 1;
+    b.lowZ = -Infinity;
     if ((where === 3) !== this.showUpper) this.head = { x: -999, y: -999, foot: -999 }; // está en el piso que no se ve
 
     this.applyLight(b);
     if (lowOn) {
-      b.fade = 1 - k;
+      ZCLIP = k > 0.001 ? lerp(80, -1, ek) : Infinity;
       this.drawBulb(b);
       this.drawBulb(b, 2);
     }
     if (upOn) {
-      b.fade = k;
+      ZCLIP = k < 0.999 ? UP + lerp(-1, 80, ek) : Infinity;
       this.drawBulb(b, 3);
     }
-    b.fade = 1;
+    ZCLIP = Infinity;
     this.finishFrame(b);
   }
 
@@ -3256,7 +3267,7 @@ export class Scene {
     // pared izquierda (sigue la del sótano)
     fillX(b, 0, R.y0, R.y1, -6, 72, (X, y, z) => this.wallLeft(y, z));
     fillY(b, R.y1, -4, 0, -6, 72, () => edge);
-    fillTop(b, -4, R.y0, 0, R.y1, 72, () => cap);
+    fillTop(b, -4, R.y0, 0, R.y1, capZ(72), () => cap);
     // puerta chica arriba de la escalera, con luz que se cuela por debajo
     // piso
     const base = col("#333333");
@@ -3303,7 +3314,7 @@ export class Scene {
       if (x >= D.x0 && x < D.x1 && Math.abs(z - D.h - 0.4) < 0.8) return col("#2c2c2c");
       return this.wallRight(x, z);
     });
-    fillTop(b, 0, 96, ROOM2.x1, 99, H, () => col("#3a3a3a"));
+    fillTop(b, 0, 96, ROOM2.x1, 99, capZ(H), () => col("#3a3a3a"));
     fillX(b, ROOM2.x1, 96, 99, -6, H, () => col("#161616"));
     if (open) {
       // la puerta abierta, girada hacia el cuarto de las escaleras
@@ -3369,6 +3380,12 @@ export class Scene {
   }
 
   drawCrate(b, x, y, w, d, h, stuff, z = 0) {
+    b.zref = proj(x + w / 2, y + d / 2, 0)[1];
+    this.drawCratePx(b, x, y, w, d, h, stuff, z);
+    b.zref = null;
+  }
+
+  drawCratePx(b, x, y, w, d, h, stuff, z = 0) {
     const wood = M("#7a5a36", { rim: "#a07a4e" });
     box(b, x, y, z, w, d, h, {
       ...wood,
@@ -3433,10 +3450,10 @@ export class Scene {
     // paredes (las mismas del sótano, que siguen hacia arriba) y su borde
     fillX(b, 0, -4, 96, UP, UP + 72, (X, y, z) => this.wallLeft(y, z - UP));
     fillY(b, 96, -4, 0, UP, UP + 72, () => edge);
-    fillTop(b, -4, -4, 0, 96, UP + 72, () => cap);
+    fillTop(b, -4, -4, 0, 96, capZ(UP + 72), () => cap);
     fillY(b, 0, 0, 96, UP, UP + 72, (x, Y, z) => this.wallRight(x, z - UP));
     fillX(b, 96, -4, 0, UP, UP + 72, () => edge);
-    fillTop(b, 0, -4, 96, 0, UP + 72, () => cap);
+    fillTop(b, 0, -4, 96, 0, capZ(UP + 72), () => cap);
     // piso de tablas
     fillTop(b, 0, 0, 96, 96, UP, (x, y, z, px, py) => {
       let c = Math.floor(x / 6) % 2 ? col("#5a3f28") : col("#634530");
@@ -3466,10 +3483,12 @@ export class Scene {
     // un saco de harina y una caja de papas en el piso
     add(84 + 84, () => {
       const [cx, cy] = proj(84, 84, UP);
+      b.zref = proj(84, 84, 0)[1];
       ellipse(b, cx, cy - 4, 6, 5, col("#1c1c1c"));
       ellipse(b, cx, cy - 4, 5.2, 4.4, col("#d8ccb0"));
       ellipse(b, cx - 1, cy - 8, 2.5, 1.2, col("#b8a888"));
       b.set(cx, cy - 4, col("#a33")), b.set(cx + 1, cy - 4, col("#a33"));
+      b.zref = null;
     });
     const B = this.box;
     add(B.x + B.w / 2 + B.y + B.d / 2, () => {
@@ -3500,7 +3519,9 @@ export class Scene {
         for (let dx = -1; dx <= 1; dx++) b.set(X + dx, Y, col("#8a6a48"));
         continue;
       }
+      b.zref = (sl.wall === "y" ? proj(sl.a, 3.5, 0) : proj(3.5, sl.a, 0))[1];
       this.drawFoodPx(b, X, Y, sl);
+      b.zref = null;
     }
   }
 
@@ -3525,6 +3546,12 @@ export class Scene {
 
   // Lo que hay suelto en el piso
   drawFood(b, it) {
+    b.zref = proj(it.x, it.y, 0)[1];
+    this.drawFoodAt(b, it);
+    b.zref = null;
+  }
+
+  drawFoodAt(b, it) {
     const fl = this.floorAt(it.x, it.y, it.level);
     const [px, py] = proj(it.x, it.y, fl);
     const X = Math.round(px);
@@ -4101,10 +4128,10 @@ export class Scene {
     const cap = col("#3a3a3a");
     fillX(b, 0, -4, 96, -6, 72, (X, y, z) => lw(y, z));
     fillY(b, 96, -4, 0, -6, 72, () => edge);
-    fillTop(b, -4, -4, 0, 96, 72, () => cap);
+    fillTop(b, -4, -4, 0, 96, capZ(72), () => cap);
     fillY(b, 0, 0, 96, -6, 72, (x, Y, z) => rw(x, z));
     fillX(b, 96, -4, 0, -6, 72, () => edge);
-    fillTop(b, 0, -4, 96, 0, 72, () => cap);
+    fillTop(b, 0, -4, 96, 0, capZ(72), () => cap);
 
     // Su "ventana": un rectángulo de tiza con doble línea en cada lado.
     // Las líneas tiemblan un poco (hecho a mano) y la tiza deja huecos y polvito.
@@ -4512,6 +4539,15 @@ export class Scene {
   }
 
   drawRoach(b) {
+    b.zref = proj(this.roach.x, this.roach.y, 0)[1];
+    try {
+      return this.drawRoachPx(b);
+    } finally {
+      b.zref = null;
+    }
+  }
+
+  drawRoachPx(b) {
     const r = this.roach;
     const [x, y] = proj(r.x, r.y, 0);
     if (r.dead) {
@@ -4536,6 +4572,15 @@ export class Scene {
   }
 
   drawCharacter(b) {
+    b.zref = proj(this.ch.x, this.ch.y, 0)[1];
+    try {
+      return this.drawCharacterPx(b);
+    } finally {
+      b.zref = null;
+    }
+  }
+
+  drawCharacterPx(b) {
     if (this.toss) return this.drawTossed(b);
     const ch = this.ch;
     const t = this.t;
@@ -5133,6 +5178,12 @@ export class Scene {
 
   drawBulb(b, which = 1) {
     const B = which === 3 ? BULB3 : which === 2 ? BULB2 : BULB;
+    b.zref = proj(B.x, B.y, 0)[1];
+    this.drawBulbPx(b, which, B);
+    b.zref = null;
+  }
+
+  drawBulbPx(b, which, B) {
     const [cx, cy] = proj(B.x, B.y, which === 3 ? UP + 72 : 72);
     const [bx, by] = this.bulbScreen(which);
     const n = Math.ceil(Math.hypot(bx - cx, by - cy));
