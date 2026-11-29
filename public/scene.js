@@ -1331,7 +1331,7 @@ export class Scene {
     // sin su cucaracha (si la aplastaron) no puede jugar con ella
     let options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || (!this.roach?.dead && (this.roach?.y ?? 0) <= 96));
     // las cosas de los otros cuartos (de noche no: duerme en su esquina del primer cuarto)
-    const room2 = night ? [] : this.offDuty ? [["corner2", 1]] : [["stairs", 2], ["explore", 1], ["corner2", 0.5], ["crate_sit", 1.5], ["peek", 1.5]];
+    const room2 = night ? [] : this.offDuty ? [["corner2", 1]] : [["explore", 1.5], ["corner2", 0.5], ["crate_sit", 1.5], ["peek", 1.5]];
     const room3 = night || this.offDuty ? [] : [["pantry_eat", 1.2], ["pantry_look", 1.2], ["explore3", 0.6]];
     // encadenado, después de un tirón no lo vuelve a intentar por un rato
     const tryOut = this.free || this.t > (this.noRoom2Until || 0);
@@ -3462,7 +3462,7 @@ export class Scene {
         return Math.abs(y - SWITCH3.y) > 2 || Math.abs(z - SWITCH3.z) > 3 ? col("#8f8b80") : col("#d2cdbf");
       });
     });
-    add(9 + 96, () => this.drawDoor2(b, true));
+    add(1, () => this.drawDoor2(b, true)); // el muro de adelante no se ve: él siempre pasa por delante de la puerta
     // un saco de harina y una caja de papas en el piso
     add(84 + 84, () => {
       const [cx, cy] = proj(84, 84, UP);
