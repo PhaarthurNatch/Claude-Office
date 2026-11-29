@@ -3,8 +3,9 @@
 
 const LW = 232;
 const LH = 216;
-const OX = 116;
-const OY = 100;
+// Centro de la vista. La cámara se mueve al otro cuarto cuando él va para allá.
+let OX = 116;
+let OY = 100;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -79,11 +80,13 @@ class Buf {
     this.h = h;
     this.img = new ImageData(w, h);
     this.d = new Uint32Array(this.img.data.buffer);
+    this.mask = new Uint8Array(w * h); // 2 = pixel del cuarto de las escaleras
+    this.tag = 0;
   }
   set(x, y, c) {
     x = Math.floor(x);
     y = Math.floor(y);
-    if (c && x >= 0 && y >= 0 && x < this.w && y < this.h) this.d[y * this.w + x] = c;
+    if (c && x >= 0 && y >= 0 && x < this.w && y < this.h) (this.d[y * this.w + x] = c), (this.mask[y * this.w + x] = this.tag);
   }
   dim(x, y, f) {
     x = Math.floor(x);
@@ -120,7 +123,7 @@ function fillTop(b, x0, y0, x1, y1, z, fn) {
       const y = (s - a) / 2;
       if (x >= x0 && x < x1 && y >= y0 && y < y1) {
         const c = fn(x, y, z, px, py);
-        if (c) b.d[py * b.w + px] = c;
+        if (c) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
       }
     }
   }
@@ -134,7 +137,7 @@ function fillX(b, X, y0, y1, z0, z1, fn) {
       const z = (X + y) / 2 - (py + 0.5 - OY);
       if (y >= y0 && y < y1 && z >= z0 && z < z1) {
         const c = fn(X, y, z, px, py);
-        if (c) b.d[py * b.w + px] = c;
+        if (c) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
       }
     }
   }
@@ -148,7 +151,7 @@ function fillY(b, Y, x0, x1, z0, z1, fn) {
       const z = (x + Y) / 2 - (py + 0.5 - OY);
       if (x >= x0 && x < x1 && z >= z0 && z < z1) {
         const c = fn(x, Y, z, px, py);
-        if (c) b.d[py * b.w + px] = c;
+        if (c) (b.d[py * b.w + px] = c), (b.mask[py * b.w + px] = b.tag);
       }
     }
   }
@@ -744,9 +747,19 @@ const SPOTS = {
   mirror: { x: 62, y: 46, z: 0, pose: "stand", view: "front" },
   mourn: { x: 50, y: 56, z: 0, pose: "kneel", view: "front" }, // se mueve a donde quedó la cucaracha
   micro: { x: 15, y: 55, z: 0, pose: "stand", view: "back" }, // delante del microondas (adentro no se ve)
-  vr: { x: 75, y: 8.5, z: 0, pose: "sit", view: "front" }, // sentado en el piso con la espalda pegada al radiador
+  vr: { x: 75, y: 8.5, z: 0, pose: "sit", view: "front" },
+  center2: { x: 40, y: 132, z: 0, pose: "stand", view: "front" }, // en el cuarto de las escaleras
+  stairs: { x: 26, y: 160, z: 0, pose: "sit", view: "back" }, // sentado mirando hacia arriba de la escalera // sentado en el piso con la espalda pegada al radiador
 };
 const BOWL = { x: 23, y: 37 }; // plato de perro con agua
+// El otro cuarto: el sótano sigue hacia abajo a la izquierda, con las escaleras para subir.
+// Se comparte la pared y = 96, con una puerta al medio.
+const ROOM2 = { x0: 0, x1: 70, y0: 96, y1: 170 };
+const DOOR = { x0: 44, x1: 56, h: 28 };
+const DOOR_IN = { x: 50, y: 90 }; // delante de la puerta, en su cuarto
+const DOOR_OUT = { x: 50, y: 103 }; // delante de la puerta, en el cuarto de las escaleras
+const STAIR_LIGHT = { x: 1, y: 104, z: 62 }; // luz que se cuela bajo la puerta de arriba de la escalera
+const roomOf = (p) => (p.y > 96 ? 2 : 1);
 // dónde gotean los tubos (uniones del tubo de la pared izquierda y el tubo de arriba a la derecha)
 const DRIPS = [
   { x: 4.6, y: 75.5, z: 20 },
@@ -829,6 +842,8 @@ const ACTIVITIES = {
   mirror: { spot: "mirror", label: "con su espejito", arm: "mirror" },
   mourn: { spot: "mourn", label: "llorando por su cucaracha", mood: "cry" },
   micro: { spot: "micro", label: "adentro del microondas", hidden: true, keep: true },
+  stairs: { spot: "stairs", label: "mirando las escaleras", thoughts: "nature" },
+  explore: { spot: "center2", label: "explorando el otro cuarto" },
   vr: { spot: "vr", label: "con lentes de realidad virtual", arm: "strapped", mood: "vr", thoughts: "nature", keep: true },
 };
 
@@ -864,6 +879,8 @@ export class Scene {
     this.lastNewRoach = -1e9;
     this.pendingMourn = 0;
     this.free = false; // si le abriste el candado: sin collar ni cadena
+    this.doorOpen = false; // la puerta al cuarto de las escaleras
+    this.cam = 0; // 0 = su cuarto, 1 = el cuarto de las escaleras
     this.endGrip = null; // la punta con el collar abierto, cuando la llevas con el dedo
     this.gift = null; // va a dibujarte algo y te lo trae
     this.pendingAct = null; // un gesto que hace cuando llega a tu lado
@@ -881,7 +898,7 @@ export class Scene {
     this.touches = new Map();
     this.flinchUntil = 0;
     this.hurtUntil = 0;
-    this.pettingUntil = 0;
+    this.pettingUntil = -10; // (así al abrir no dice "recibiendo cariño")
     this.lastHit = -1e9;
     this.lastPet = -1e9;
     this.hits = [];
@@ -1104,6 +1121,7 @@ export class Scene {
     const last = Math.max(this.lastPet, this.lastHit, this.lastToss);
     if (!recent(last)) return s;
     if (this.free) s += "; ¡te abrieron el candado y el collar: estás libre, sin cadena!";
+    if (roomOf(this.ch) === 2) s += "; estás en el otro cuarto del sótano, donde están las escaleras que suben";
     if (this.t - this.lastSquash < 300) s += "; hace poco aplastaron a tu cucaracha mascota y estás muy triste";
     else if (this.t - this.lastNewRoach < 300) s += "; acaba de llegar una cucaracha nueva desde debajo del radiador y es tu nueva amiga";
     if (this.t - this.lastSting < 120) s += "; hace poquito te picó la abejita que vuela por el sótano";
@@ -1119,7 +1137,11 @@ export class Scene {
   pickActivity() {
     const lonely = this.t - this.lastInteraction > 15 * 60;
     // sin su cucaracha (si la aplastaron) no puede jugar con ella
-    const options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || !this.roach?.dead);
+    let options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || !this.roach?.dead);
+    // libre y con la puerta abierta, también va al cuarto de las escaleras
+    if (this.free && this.doorOpen) options.push(["stairs", 2], ["explore", 1.5]);
+    options = options.filter(([a]) => this.canReach(ACTIVITIES[a].spot));
+    if (!options.length) options = [[this.ch && roomOf(this.ch) === 2 ? "explore" : "corner", 1]];
     const pool = options.length > 1 ? options.filter(([a]) => a !== this.activity) : options;
     let r = Math.random() * pool.reduce((sum, [, w]) => sum + w, 0);
     for (const [name, w] of pool) if ((r -= w) <= 0) return name;
@@ -1222,8 +1244,21 @@ export class Scene {
     }
   }
 
+  // ¿Puede llegar a ese lugar? (pasar al otro cuarto requiere la puerta abierta, y para ir allá, estar libre)
+  canReach(name) {
+    const ch = this.ch;
+    if (!ch) return roomOf(SPOTS[name]) === 1;
+    const from = roomOf(ch);
+    const to = roomOf(SPOTS[name]);
+    if (from === to) return true;
+    return this.doorOpen && (to === 1 || this.free);
+  }
+
   goTo(name) {
     const ch = this.ch;
+    // "venir a tu lado" es en el cuarto donde está
+    if (name === "center" && roomOf(ch) === 2) name = "center2";
+    if (!this.canReach(name)) name = roomOf(ch) === 2 ? "center2" : "center";
     // él nunca se mete solo al microondas ni se amarra solo al radiador
     if (ACTIVITIES[name]?.keep && this.placed !== name) {
       this.leavePlaced();
@@ -1233,7 +1268,15 @@ export class Scene {
     const to = SPOTS[name];
     const path = [];
     const last = ch;
-    if (Math.hypot(last.x - HUB.x, last.y - HUB.y) > 10 && Math.hypot(to.x - HUB.x, to.y - HUB.y) > 10) path.push(HUB);
+    const hub = (a, b2) => Math.hypot(a.x - HUB.x, a.y - HUB.y) > 10 && Math.hypot(b2.x - HUB.x, b2.y - HUB.y) > 10;
+    if (roomOf(ch) === 1 && roomOf(to) === 2) {
+      // por la puerta hacia el cuarto de las escaleras
+      if (hub(last, DOOR_IN)) path.push(HUB);
+      path.push(DOOR_IN, DOOR_OUT);
+    } else if (roomOf(ch) === 2 && roomOf(to) === 1) {
+      path.push(DOOR_OUT, DOOR_IN);
+      if (hub(DOOR_IN, to)) path.push(HUB);
+    } else if (roomOf(to) === 1 && hub(last, to)) path.push(HUB);
     path.push(to);
     ch.path = path;
     ch.spot = name;
@@ -1378,6 +1421,12 @@ export class Scene {
     }
 
     this.updateRoach(dt, doing);
+    // la cámara sigue al cuarto donde está él
+    const camTo = roomOf(ch) === 2 ? 1 : 0;
+    this.cam += (camTo - this.cam) * (1 - Math.exp(-3 * dt));
+    if (Math.abs(camTo - this.cam) < 0.002) this.cam = camTo;
+    OX = lerp(116, 214, this.cam);
+    OY = lerp(100, 64, this.cam);
     this.updateBee(dt, doing);
     this.updateGift();
     // el gesto que te quería hacer, cuando ya llegó a tu lado
@@ -1543,7 +1592,7 @@ export class Scene {
     const be = this.bee;
     const ch = this.ch;
     const hidden = ACTIVITIES[this.activity]?.hidden && ch.spot === this.activity;
-    const canSting = !this.toss && !hidden && doing !== "sleep" && this.head.x > -100;
+    const canSting = !this.toss && !hidden && doing !== "sleep" && this.head.x > -100 && roomOf(ch) === 1;
     if (be.mode === "wander" && t > be.nextSting && canSting) be.mode = "attack";
     if (be.mode === "attack" && !canSting) (be.mode = "wander"), (be.nextSting = t + 30);
     if (be.mode === "attack") {
@@ -1687,7 +1736,7 @@ export class Scene {
   // ¿Este dedo está tocando algo de la escena? (para que el zoom no mueva la vista mientras tanto)
   ownsPointer(id) {
     const p = this.touches.get(id);
-    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.grabbed));
+    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.door || p.grabbed));
   }
 
   listenTouches(canvas) {
@@ -1702,7 +1751,8 @@ export class Scene {
       const collarEnd = !padlock && !lamp && !micro && this.collarAt(cx, cy);
       const on = !lamp && !micro && !collarEnd && this.hitTest(cx, cy);
       const roach = !lamp && !micro && !on && this.roachAt(cx, cy);
-      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock, lamp, micro, roach, padlock, collarEnd, multi, grabbed: false };
+      const door = !lamp && !micro && !on && !roach && !padlock && !collarEnd && this.doorAt(cx, cy);
+      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock, lamp, micro, roach, padlock, collarEnd, door, multi, grabbed: false };
       this.touches.set(e.pointerId, p);
       if (multi) {
         // dos dedos = zoom: si lo tenías tomado, lo suelta
@@ -1714,7 +1764,7 @@ export class Scene {
         }
       } else if (p.collarEnd) {
         this.dragCollar(cx, cy, true);
-      } else if (p.lamp || p.micro || p.roach || p.padlock) {
+      } else if (p.lamp || p.micro || p.roach || p.padlock || p.door) {
         // se resuelve al levantar el dedo
       } else if (!p.on && this.canGrabChain()) {
         // tocar la cadena: la tomas con el dedo y él queda colgando de la cadena
@@ -1753,6 +1803,7 @@ export class Scene {
       if (p.collarEnd) return (this.endGrip = null);
       const quick = e.type === "pointerup" && !p.moved && !p.multi && performance.now() - p.t0 < 350;
       if (quick && p.padlock) return this.unlock();
+      if (quick && p.door) return this.toggleDoor();
       if (quick && p.lamp) return this.touchLamp(e.clientX, e.clientY);
       if (quick && p.micro) return this.exitMicro();
       if (quick && p.roach) return this.squashRoach();
@@ -2201,9 +2252,11 @@ export class Scene {
 
   keepInRoom(ts) {
     const ch = this.ch;
+    if (!ts.room) ts.room = roomOf(ch); // mientras lo tienes o vuela, no atraviesa la pared al otro cuarto
+    const R = ts.room === 2 ? { x: [5, 65], y: [101, 165] } : { x: [5, 91], y: [5, 91] };
     for (const [k, v] of [["x", "vx"], ["y", "vy"]]) {
-      const lo = 5;
-      const hi = 91;
+      const lo = R[k][0];
+      const hi = R[k][1];
       if (ch[k] < lo || ch[k] > hi) {
         ch[k] = clamp(ch[k], lo, hi);
         if (ts.phase === "air" && Math.abs(ts[v]) > 20) {
@@ -2408,17 +2461,30 @@ export class Scene {
   draw() {
     const b = this.buf;
     b.d.fill(BG);
+    b.mask.fill(0);
+    b.tag = 0;
     this.drawWalls(b);
     this.drawFloor(b);
+    b.tag = 2;
+    this.drawRoom2Base(b); // la pared y el piso del cuarto de las escaleras
+    b.tag = 0;
     this.drawChain(b);
 
+    const inRoom2 = roomOf(this.ch) === 2;
     const items = this.furnitureItems();
     items.push({ depth: this.roach.x + this.roach.y, draw: () => this.drawRoach(b) });
     // buceando, su cabeza queda encima del plato (se dibuja después del plato)
     const diving = this.ch.seat?.pose === "dive" && this.ch.sitT > 0.5 && !this.toss;
-    items.push({ depth: diving ? BOWL.x + BOWL.y + 0.5 : this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
+    if (!inRoom2) items.push({ depth: diving ? BOWL.x + BOWL.y + 0.5 : this.ch.x + this.ch.y + 0.5, draw: () => this.drawCharacter(b) });
     items.sort((a, c) => a.depth - c.depth);
     for (const it of items) it.draw(b);
+
+    // la pared entre los dos cuartos (con la puerta), y lo que hay en el cuarto de las escaleras
+    b.tag = 2;
+    this.drawSharedWall(b);
+    this.drawStairs(b);
+    if (inRoom2) this.drawCharacter(b);
+    b.tag = 0;
 
     this.applyLight(b);
     this.drawBulb(b);
@@ -2433,6 +2499,64 @@ export class Scene {
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.low, 0, 0, this.canvas.width, this.canvas.height);
     // (no sabe hablar: no hay globos de diálogo)
+  }
+
+  // ---------- El cuarto de las escaleras ----------
+
+  drawRoom2Base(b) {
+    const R = ROOM2;
+    const edge = col("#161616");
+    const cap = col("#3a3a3a");
+    // pared izquierda (sigue la del sótano)
+    fillX(b, 0, R.y0, R.y1, -6, 72, (X, y, z) => this.wallLeft(y, z));
+    fillY(b, R.y1, -4, 0, -6, 72, () => edge);
+    fillTop(b, -4, R.y0, 0, R.y1, 72, () => cap);
+    // puerta chica arriba de la escalera, con luz que se cuela por debajo
+    fillX(b, 0, 99, 111, 58, 72, (X, y, z) => (z < 59 ? col("#ffd27a") : Math.abs(y - 105) < 0.6 ? col("#2a1d12") : col("#4a3322")));
+    // piso
+    const base = col("#333333");
+    const light = col("#383838");
+    const seam = col("#2a2a2a");
+    fillTop(b, R.x0, R.y0, R.x1, R.y1, 0, (x, y, z, px, py) => {
+      let c = hash(px, py) > 0.92 ? light : base;
+      if (x % 32 < 0.6 && x > 1) c = seam;
+      if (x < 2.5) c = tweak(c, -0.3);
+      return c;
+    });
+    fillX(b, R.x1, R.y0, R.y1, -6, 0, () => col("#202020"));
+    fillY(b, R.y1, R.x0, R.x1, -6, 0, () => col("#262626"));
+  }
+
+  // La pared que comparten los cuartos. Vista desde su cuarto queda cortada (bajita, para ver adentro);
+  // desde el cuarto de las escaleras se ve entera, con la puerta.
+  drawSharedWall(b) {
+    const H = lerp(7, 72, this.cam);
+    const open = this.doorOpen;
+    const D = DOOR;
+    fillY(b, 96, 0, ROOM2.x1, -6, H, (x, Y, z) => {
+      if (x >= D.x0 && x < D.x1 && z >= 0 && z < D.h) {
+        if (open) return 0; // por la puerta abierta se ve el otro cuarto
+        // puerta de madera con tablas y una manija
+        if (Math.abs(x - (D.x1 - 2)) < 0.7 && Math.abs(z - 13) < 0.8) return col("#c9a24a");
+        return Math.floor(x) % 4 === 0 ? col("#3e2a1a") : z > D.h - 1.2 ? col("#2e1f13") : col("#5a3d26");
+      }
+      if ((Math.abs(x - D.x0) < 0.8 || Math.abs(x - D.x1) < 0.8) && z < D.h + 1) return col("#2c2c2c"); // marco
+      if (x >= D.x0 && x < D.x1 && Math.abs(z - D.h - 0.4) < 0.8) return col("#2c2c2c");
+      return this.wallRight(x, z);
+    });
+    fillTop(b, 0, 96, ROOM2.x1, 99, H, () => col("#3a3a3a"));
+    fillX(b, ROOM2.x1, 96, 99, -6, H, () => col("#161616"));
+    if (open) {
+      // la puerta abierta, girada hacia el cuarto de las escaleras
+      const h = Math.min(D.h, H);
+      fillX(b, D.x0, 96, 96 + (D.x1 - D.x0), 0, h, (X, y, z) => (Math.floor(y) % 4 === 0 ? col("#3e2a1a") : col("#6a4a2e")));
+    }
+  }
+
+  // Escalera de madera junto a la pared, subiendo hacia atrás
+  drawStairs(b) {
+    const wood = M("#5e4229", { rim: "#8a6a48" });
+    for (let k = 9; k >= 0; k--) box(b, 0, 166 - 6 * (k + 1), 0, 16, 6, 6 * (k + 1), wood);
   }
 
   drawWalls(b) {
@@ -2457,6 +2581,8 @@ export class Scene {
     };
     const lw = wallFn("#2c2c2c", this.leftCrack);
     const rw = wallFn("#262626", this.rightCrack);
+    this.wallLeft = lw;
+    this.wallRight = wallFn("#2a2a2a", new Set());
     const edge = col("#161616");
     const cap = col("#3a3a3a");
     fillX(b, 0, -4, 96, -6, 72, (X, y, z) => lw(y, z));
@@ -3175,6 +3301,8 @@ export class Scene {
   applyLight(b) {
     const level = this.lightLevel();
     const on = level > 0;
+    const [sx2, sy2] = proj(STAIR_LIGHT.x, STAIR_LIGHT.y, STAIR_LIGHT.z);
+    const mask = b.mask;
     const dark = lerp(0.84, 0.48, level);
     const [lx, ly] = this.bulbScreen();
     const flicker = level;
@@ -3184,6 +3312,21 @@ export class Scene {
         const i = y * b.w + x;
         const v = d[i];
         if (v === BG) continue;
+        if (mask[i] === 2) {
+          // cuarto de las escaleras: oscuro, con la luz tibia que baja desde la puerta de arriba
+          let r2 = (v & 255) * 0.36;
+          let g2 = ((v >>> 8) & 255) * 0.36;
+          let b2 = ((v >>> 16) & 255) * 0.42;
+          const dist2 = Math.hypot(x - sx2, (y - sy2 - 34) * 0.8);
+          if (dist2 < 90) {
+            const f = Math.floor((1 - dist2 / 90) ** 1.5 * 5 + bayer(x, y)) / 5;
+            r2 += (v & 255) * f * 0.9 + 34 * f;
+            g2 += ((v >>> 8) & 255) * f * 0.75 + 22 * f;
+            b2 += ((v >>> 16) & 255) * f * 0.4 + 4 * f;
+          }
+          d[i] = (0xff000000 | (Math.min(255, b2) << 16) | (Math.min(255, g2) << 8) | Math.min(255, r2)) >>> 0;
+          continue;
+        }
         let r = (v & 255) * (1 - dark);
         let g = ((v >>> 8) & 255) * (1 - dark);
         let bl = ((v >>> 16) & 255) * (1 - dark * 0.9);
@@ -3223,6 +3366,33 @@ export class Scene {
     if (this.moodUntil !== Infinity) (this.mood = "happy"), (this.moodUntil = this.t + 6);
     this.emote = { name: "heart", color: col("#ff6b8a"), start: this.t, until: this.t + 2 };
     this.quip("happy", true);
+    this.lastInteraction = this.t;
+  }
+
+  doorAt(cx, cy) {
+    const [lx, ly] = this.toLow(cx, cy);
+    const [x0, x1, y0, y1] = this.boxScreen(DOOR.x0, DOOR.x1, 95, 97, 0, DOOR.h);
+    return lx > x0 - 2 && lx < x1 + 2 && ly > y0 - 2 && ly < y1 + 2;
+  }
+
+  toggleDoor() {
+    this.doorOpen = !this.doorOpen;
+    this.env("clunk", 0.7);
+    this.env("creak", 1.5);
+    const ch = this.ch;
+    if (this.doorOpen && this.free && this.mode === "life" && !this.toss && !ACTIVITIES[this.activity]?.keep && roomOf(ch) === 1 && Math.random() < 0.7) {
+      // ¡una puerta abierta! va a ver
+      this.emote = { name: "bang", color: col("#ffd36b"), start: this.t, until: this.t + 1.2 };
+      this.quip("surprise", true);
+      this.activity = "explore";
+      this.activityUntil = this.activityDuration("explore");
+      ch.spot = null;
+      this.goTo("center2");
+    } else if (!this.doorOpen && !this.toss) {
+      // si justo estaba pasando por la puerta, queda del lado donde iba
+      if (Math.abs(ch.x - 50) < 8 && Math.abs(ch.y - 96) < 8) ch.y = ch.y > 96 ? 101 : 91;
+      if (ch.path.some((q) => q === DOOR_IN || q === DOOR_OUT)) (ch.path = []), (ch.arrived = true), (this.activityUntil = 0);
+    }
     this.lastInteraction = this.t;
   }
 
