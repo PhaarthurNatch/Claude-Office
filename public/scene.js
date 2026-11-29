@@ -237,12 +237,26 @@ const PAL = {
 };
 
 // Ojo morado alrededor del ojo en (x, y0..y0+3): más oscuro abajo y hacia afuera.
-function bruise(put, x, y0) {
+// k: qué tan fresco está el moretón (1 = morado oscuro; al sanar pasa a amarillento y desaparece)
+const bruiseCache = new Map();
+function bruiseColors(k) {
+  const q = Math.round(clamp(k, 0, 1) * 10);
+  if (!bruiseCache.has(q)) {
+    const f = q / 10;
+    // morado → amarillo verdoso (sanando) → piel
+    const mid = (a, b, c, d) => (f > 0.45 ? mixHex(b, a, (f - 0.45) / 0.55) : mixHex(c, b, f / 0.45));
+    bruiseCache.set(q, [col(mid("#6e4a8e", "#8a8a3e", "#789c54")), col(mid("#4b3066", "#6e6c2e", "#5f7f42"))]);
+  }
+  return bruiseCache.get(q);
+}
+function bruise(put, x, y0, k = 1) {
+  if (k < 0.04) return; // ya sanó
+  const [v, V] = bruiseColors(k);
   for (let y = y0 - 1; y <= y0 + 4; y++) {
     for (let xx = x - 1; xx <= x + 3; xx++) {
       const corner = (xx === x - 1 || xx === x + 3) && (y === y0 - 1 || y === y0 + 4);
       if (corner) continue;
-      put(xx, y, y >= y0 + 3 || xx === x + 3 ? PAL.V : PAL.v);
+      put(xx, y, y >= y0 + 3 || xx === x + 3 ? V : v);
     }
   }
 }
@@ -454,7 +468,7 @@ export function buildSprite(o = {}) {
     const re = 16 + look;
     // su ojo izquierdo (a la derecha de quien lo mira) está morado
     const hurt = flip ? le : re;
-    bruise(U, hurt, 7);
+    bruise(U, hurt, 7, o.bruise ?? 1);
     const eyeAt = (x, up = 0) => {
       U(x + 1, 7 - up, PAL.e);
       for (let xx = x; xx <= x + 2; xx++) U(xx, 8 - up, PAL.e), U(xx, 9 - up, PAL.e);
@@ -585,7 +599,7 @@ function scorch(g, W, burn) {
   }
 }
 
-function buildProne({ blink = false, t = 0, burn = 0, collar = true }) {
+function buildProne({ blink = false, t = 0, burn = 0, collar = true, bruise: bruiseK = 1 }) {
   const W = 30;
   const H = 22;
   const g = new Uint32Array(W * H);
@@ -611,7 +625,7 @@ function buildProne({ blink = false, t = 0, burn = 0, collar = true }) {
   for (const [x, y] of [[2, 8], [1, 8], [0, 9], [1, 9], [22, 8], [23, 8], [24, 9], [23, 9]]) P(x, y, PAL.g);
   P(14, 5, PAL.b), P(15, 5, PAL.b), P(16, 5, PAL.b);
   // ojos mirando hacia abajo, al papel (el de la derecha, morado)
-  bruise(P, 14, 9);
+  bruise(P, 14, 9, bruiseK);
   for (const x of [7, 14]) {
     if (blink) for (let xx = x; xx <= x + 2; xx++) P(xx, 11, PAL.e);
     else for (let xx = x; xx <= x + 2; xx++) P(xx, 10, PAL.e), P(xx, 11, PAL.e);
@@ -888,6 +902,7 @@ export class Scene {
     this.danceUntil = 0;
     this.nodUntil = 0;
     this.shakeUntil = 0;
+    this.bruise = 1; // el ojo morado: se le va pasando con el tiempo y vuelve si lo golpeas
     this.burn = 0; // qué tan tiznado está (0 a 1): sube en el microondas y se le pasa de a poco
     this.sleepVariant = null;
     // La bombilla parpadea de vez en cuando (cada medio minuto a un par de minutos).
@@ -1140,6 +1155,8 @@ export class Scene {
     let options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || !this.roach?.dead);
     // libre y con la puerta abierta, también va al cuarto de las escaleras
     if (this.free && this.doorOpen) options.push(["stairs", 2], ["explore", 1.5]);
+    // encadenado, igual a veces intenta salir por la puerta abierta (la cadena no lo deja)
+    else if (this.doorOpen && roomOf(this.ch || { y: 0 }) === 1 && this.t > (this.noRoom2Until || 0)) options.push(["explore", 1.2]);
     options = options.filter(([a]) => this.canReach(ACTIVITIES[a].spot));
     if (!options.length) options = [[this.ch && roomOf(this.ch) === 2 ? "explore" : "corner", 1]];
     const pool = options.length > 1 ? options.filter(([a]) => a !== this.activity) : options;
@@ -1251,7 +1268,7 @@ export class Scene {
     const from = roomOf(ch);
     const to = roomOf(SPOTS[name]);
     if (from === to) return true;
-    return this.doorOpen && (to === 1 || this.free);
+    return this.doorOpen; // si está encadenado lo intenta, pero la cadena lo frena
   }
 
   goTo(name) {
@@ -1322,6 +1339,7 @@ export class Scene {
           ch.x += (dx / dist) * step;
           ch.y += (dy / dist) * step;
           ch.moving = true;
+          if (!this.free) this.chainStop();
           ch.view = dx + dy >= 0 ? "front" : "back";
           ch.mirror = dx - dy < 0;
           ch.frameT += dt;
@@ -1422,13 +1440,14 @@ export class Scene {
 
     this.updateRoach(dt, doing);
     // la cámara sigue al cuarto donde está él
-    const camTo = roomOf(ch) === 2 ? 1 : 0;
+    const camTo = ch.y > 106 ? 1 : 0; // (asomarse por la puerta no mueve la cámara)
     this.cam += (camTo - this.cam) * (1 - Math.exp(-3 * dt));
     if (Math.abs(camTo - this.cam) < 0.002) this.cam = camTo;
     OX = lerp(116, 214, this.cam);
     OY = lerp(100, 64, this.cam);
     this.updateBee(dt, doing);
     this.updateGift();
+    this.bruise = Math.max(0, this.bruise - dt / 600); // sana en unos 10 minutos
     // el gesto que te quería hacer, cuando ya llegó a tu lado
     if (this.pendingAct && this.mode === "attend" && ch.arrived && !this.toss) {
       const a = this.pendingAct;
@@ -2272,6 +2291,39 @@ export class Scene {
     }
   }
 
+  // Caminando encadenado: si la cadena llega a su largo, lo frena en seco y lo tira hacia atrás.
+  chainStop() {
+    const ch = this.ch;
+    const A = CHAIN_ANCHOR;
+    const max = (CHAIN_LEN + 4) * 0.99;
+    const dx = ch.x - A.x;
+    const dy = ch.y - A.y;
+    const dz = NECK - A.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d <= max) return;
+    const k = Math.sqrt(Math.max(0, max * max - dz * dz)) / Math.hypot(dx, dy);
+    ch.x = A.x + dx * k;
+    ch.y = A.y + dy * k;
+    const t = this.t;
+    this.chainTautAt = t;
+    this.chainYankAt = t;
+    // el tirón: se sacude, retrocede y se rinde
+    ch.path = [];
+    ch.arrived = true;
+    this.flinchUntil = t + 0.45;
+    const len = Math.hypot(dx, dy) || 1;
+    this.push = { vx: (-dx / len) * 45, vy: (-dy / len) * 45 };
+    this.puff();
+    this.quip("hurt", true);
+    if (this.moodUntil !== Infinity) (this.mood = "sad"), (this.moodUntil = t + 6);
+    this.noRoom2Until = t + 150; // por un rato no vuelve a intentarlo
+    if (this.mode === "life") {
+      this.activity = this.pickActivity();
+      this.activityUntil = this.activityDuration(this.activity);
+    }
+    navigator.vibrate?.(20);
+  }
+
   // La cadena lo sujeta del collar: no puede alejarse del radiador más que su largo.
   keepOnChain(ts) {
     if (this.free) return false;
@@ -2336,6 +2388,7 @@ export class Scene {
   // Un toque rápido: se encoge, le salen estrellitas y le duele un rato.
   hit(cx, cy) {
     const t = this.t;
+    this.bruise = 1; // se le vuelve a poner morado
     const [x, y] = this.toLow(cx, cy);
     this.flinchUntil = t + 0.45;
     this.hurtUntil = t + 5;
@@ -2934,7 +2987,8 @@ export class Scene {
         const skin = tweak(PAL.g, -0.62 * this.burn);
         ellipse(b, X, Y, 3.2, 2.4, skin);
         b.set(X - 4, Y - 1, skin), b.set(X + 4, Y - 1, skin);
-        b.set(X - 1, Y, PAL.e), b.set(X + 1, Y, PAL.e), b.set(X + 2, Y, PAL.v);
+        b.set(X - 1, Y, PAL.e), b.set(X + 1, Y, PAL.e);
+        if (this.bruise > 0.04) b.set(X + 2, Y, bruiseColors(this.bruise)[0]);
         if (Math.floor(this.t * 0.7) % 4 === 0) b.set(X - 2, Y - 2, col("#ffffff")); // golpecito al vidrio
       }
     });
@@ -3068,13 +3122,13 @@ export class Scene {
       if (seat.pose === "curl") {
         // acurrucado abrazando las rodillas, tendido de lado; respira despacito
         const v = this.sleepVariant || { view: "front", side: 1 };
-        sprite = buildSprite({ view: v.view, pose: "hug", mood: "neutral", blink: true, t, burn: this.burn, collar: !this.free });
+        sprite = buildSprite({ view: v.view, pose: "hug", mood: "neutral", blink: true, t, burn: this.burn, collar: !this.free, bruise: this.bruise });
         const breathe = 1 + Math.sin(t * 2) * 0.03;
         map = blitX(b, sprite, sx + nx, sy - 8 + ny, 14, 20, (v.side * Math.PI) / 2, breathe, 1);
       } else {
         // boca abajo con la cara metida en el plato, brazos abiertos como nadando
         const [bx, by] = proj(BOWL.x, BOWL.y, 0);
-        sprite = buildSprite({ view: "back", pose: "flail", frame: Math.floor(t * 2) % 2, t, burn: this.burn, collar: !this.free });
+        sprite = buildSprite({ view: "back", pose: "flail", frame: Math.floor(t * 2) % 2, t, burn: this.burn, collar: !this.free, bruise: this.bruise });
         // tendido en el piso: el cuerpo se ve acortado hacia atrás
         map = blitX(b, sprite, bx + nx, by - 2 + ny, 14, 8, Math.PI + Math.sin(t * 1.5) * 0.05, 1, 0.6);
       }
@@ -3100,7 +3154,7 @@ export class Scene {
     let sprite;
     let mirror = false;
     if (seat?.pose === "prone") {
-      sprite = buildProne({ blink: ch.blink > 0, t, burn: this.burn, collar: !this.free });
+      sprite = buildProne({ blink: ch.blink > 0, t, burn: this.burn, collar: !this.free, bruise: this.bruise });
     } else {
       let pose = seat ? seat.pose : ch.moving ? "walk" : "stand";
       const frame = ch.frame;
@@ -3118,6 +3172,7 @@ export class Scene {
         mirrorAt: Math.floor(t / 5) % 2 ? "us" : "self", // a ratos te apunta con el espejo, a ratos se mira
         burn: this.burn,
         collar: !this.free,
+        bruise: this.bruise,
       });
       mirror = ch.mirror;
     }
@@ -3286,7 +3341,7 @@ export class Scene {
     const sh = clamp(1 - ch.z / 70, 0.45, 1);
     for (let y = -2; y <= 2; y++) for (let x = -12; x <= 12; x++) if ((x / (6.5 * sh * wide)) ** 2 + (y / (2.4 * sh)) ** 2 <= 1) b.dim(shx + x, shy + y, 0.3 * sh);
 
-    const sprite = buildSprite({ view, pose, frame, mood, t, arm, burn: this.burn, collar: !this.free });
+    const sprite = buildSprite({ view, pose, frame, mood, t, arm, burn: this.burn, collar: !this.free, bruise: this.bruise });
     const map = blitX(b, sprite, at[0], at[1], pivX, pivY, ang, sx, sy);
     this.dispAng = ang;
     const [ax, ay] = map(sprite.tie.x + 0.5, sprite.tie.y + 0.5);
