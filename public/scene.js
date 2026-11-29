@@ -764,7 +764,7 @@ const SPOTS = {
   vr: { x: 75, y: 8.5, z: 0, pose: "sit", view: "front" },
   center2: { x: 52, y: 142, z: 0, pose: "stand", view: "front" }, // en el cuarto de las escaleras
   inspect: { x: 50, y: 50, z: 0, pose: "crouch", view: "front" }, // donde tocaste el piso (se mueve)
-  stairs: { x: 26, y: 182, z: 0, pose: "sit", view: "back" }, // sentado mirando hacia arriba de la escalera
+  stairs: { x: 28, y: 184, z: 0, pose: "sit", view: "back" }, // sentado al pie de la escalera, mirando hacia arriba
 };
 const BOWL = { x: 23, y: 37 }; // plato de perro con agua
 const SWITCH = { y: 55, z: 31 }; // interruptor de la luz, en la pared izquierda arriba del microondas
@@ -774,7 +774,7 @@ const ROOM2 = { x0: 0, x1: 96, y0: 96, y1: 192 }; // del mismo tamaño que el s�
 const DOOR = { x0: 44, x1: 56, h: 28 };
 const DOOR_IN = { x: 50, y: 90 }; // delante de la puerta, en su cuarto
 const DOOR_OUT = { x: 50, y: 103 }; // delante de la puerta, en el cuarto de las escaleras
-const STAIR_LIGHT = { x: 1, y: 128, z: 62 }; // luz que se cuela bajo la puerta de arriba de la escalera
+const STAIR_LIGHT = { x: 1, y: 106, z: 62 }; // luz que se cuela bajo la puerta de arriba de la escalera
 const roomOf = (p) => (p.y > 96 ? 2 : 1);
 // dónde gotean los tubos (uniones del tubo de la pared izquierda y el tubo de arriba a la derecha)
 const DRIPS = [
@@ -2593,7 +2593,7 @@ export class Scene {
     fillY(b, R.y1, -4, 0, -6, 72, () => edge);
     fillTop(b, -4, R.y0, 0, R.y1, 72, () => cap);
     // puerta chica arriba de la escalera, con luz que se cuela por debajo
-    fillX(b, 0, 122, 134, 58, 72, (X, y, z) => (z < 59 ? col("#ffd27a") : Math.abs(y - 128) < 0.6 ? col("#2a1d12") : col("#4a3322")));
+    fillX(b, 0, 100, 112, 59, 72, (X, y, z) => (z < 60 ? col("#ffd27a") : Math.abs(y - 106) < 0.6 ? col("#2a1d12") : col("#4a3322")));
     // piso
     const base = col("#333333");
     const light = col("#383838");
@@ -2615,29 +2615,31 @@ export class Scene {
     const open = this.doorOpen;
     const D = DOOR;
     fillY(b, 96, 0, ROOM2.x1, -6, H, (x, Y, z) => {
-      if (x >= D.x0 && x < D.x1 && z >= 0 && z < D.h) {
-        if (open) return 0; // por la puerta abierta se ve el otro cuarto
-        // puerta de madera con tablas y una manija
-        if (Math.abs(x - (D.x1 - 2)) < 0.7 && Math.abs(z - 13) < 0.8) return col("#c9a24a");
-        return Math.floor(x) % 4 === 0 ? col("#3e2a1a") : z > D.h - 1.2 ? col("#2e1f13") : col("#5a3d26");
-      }
-      if ((Math.abs(x - D.x0) < 0.8 || Math.abs(x - D.x1) < 0.8) && z < D.h + 1) return col("#2c2c2c"); // marco
-      if (x >= D.x0 && x < D.x1 && Math.abs(z - D.h - 0.4) < 0.8) return col("#2c2c2c");
+      if (x >= D.x0 - 1 && x < D.x1 + 1 && z >= 0 && z < D.h + 1.2) return 0; // la puerta va aparte
       return this.wallRight(x, z);
+    });
+    // La puerta con su marco se ve siempre entera, aunque la pared esté cortada para mirar adentro
+    fillY(b, 96, D.x0 - 1, D.x1 + 1, 0, D.h + 1.2, (x, Y, z) => {
+      if (x < D.x0 || x >= D.x1 || z >= D.h) return col("#2c2c2c"); // marco
+      if (open) return 0; // por la puerta abierta se ve el otro cuarto
+      // puerta de madera con tablas y una manija
+      if (Math.abs(x - (D.x1 - 2)) < 0.7 && Math.abs(z - 13) < 0.8) return col("#c9a24a");
+      return Math.floor(x) % 4 === 0 ? col("#3e2a1a") : z > D.h - 1.2 ? col("#2e1f13") : col("#5a3d26");
     });
     fillTop(b, 0, 96, ROOM2.x1, 99, H, () => col("#3a3a3a"));
     fillX(b, ROOM2.x1, 96, 99, -6, H, () => col("#161616"));
     if (open) {
       // la puerta abierta, girada hacia el cuarto de las escaleras
-      const h = Math.min(D.h, H);
-      fillX(b, D.x0, 96, 96 + (D.x1 - D.x0), 0, h, (X, y, z) => (Math.floor(y) % 4 === 0 ? col("#3e2a1a") : col("#6a4a2e")));
+      fillX(b, D.x0, 96, 96 + (D.x1 - D.x0), 0, D.h, (X, y, z) => (Math.floor(y) % 4 === 0 ? col("#3e2a1a") : col("#6a4a2e")));
     }
   }
 
   // Escalera de madera junto a la pared, subiendo hacia atrás
   drawStairs(b) {
     const wood = M("#5e4229", { rim: "#8a6a48" });
-    for (let k = 9; k >= 0; k--) box(b, 0, 190 - 6 * (k + 1), 0, 16, 6, 6 * (k + 1), wood);
+    const n = 12;
+    const depth = (191 - 100) / n;
+    for (let k = n - 1; k >= 0; k--) box(b, 0, 191 - depth * (k + 1), 0, 18, depth, 5 * (k + 1), wood);
   }
 
   drawWalls(b) {
