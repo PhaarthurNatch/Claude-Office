@@ -405,9 +405,11 @@ export function buildSprite(o = {}) {
   const sway = Math.sin(t * 2) > 0.5 ? 1 : 0;
   U(12 + sway, -1, PAL.g), U(13, 0, PAL.g); // pelito
 
-  // Collar negro y grueso en el cuello, con la argolla donde se engancha la cadena
-  for (let x = 8; x <= 17; x++) U(x, 14, x % 3 === 0 ? PAL.K : PAL.k), U(x, 15, PAL.k);
-  U(12, 16, PAL.s), U(13, 16, PAL.S);
+  // Collar negro y grueso en el cuello, con la argolla donde se engancha la cadena (si está libre, no lo tiene)
+  if (o.collar !== false) {
+    for (let x = 8; x <= 17; x++) U(x, 14, x % 3 === 0 ? PAL.K : PAL.k), U(x, 15, PAL.k);
+    U(12, 16, PAL.s), U(13, 16, PAL.S);
+  }
 
   if (arm === "strapped") {
     // brazos abiertos a lo largo del radiador (siguiendo la pared en diagonal),
@@ -580,7 +582,7 @@ function scorch(g, W, burn) {
   }
 }
 
-function buildProne({ blink = false, t = 0, burn = 0 }) {
+function buildProne({ blink = false, t = 0, burn = 0, collar = true }) {
   const W = 30;
   const H = 22;
   const g = new Uint32Array(W * H);
@@ -596,7 +598,7 @@ function buildProne({ blink = false, t = 0, burn = 0 }) {
   const kick = Math.sin(t * 3) > 0 ? 1 : 0;
   P(24, 2 + kick, PAL.g), P(25, 1 + kick, PAL.g), P(26, 3 - kick, PAL.G), P(27, 2 - kick, PAL.G); // pies al aire
   // collar (asoma detrás de la cabeza)
-  P(16, 4, PAL.k), P(17, 4, PAL.k), P(18, 4, PAL.K), P(18, 5, PAL.k);
+  if (collar) P(16, 4, PAL.k), P(17, 4, PAL.k), P(18, 4, PAL.K), P(18, 5, PAL.k);
   // cabeza
   for (let py = 3; py <= 17; py++) for (let px = 2; px <= 22; px++) {
     const hx = (px + 0.5 - 12) / 8;
@@ -861,6 +863,7 @@ export class Scene {
     this.lastSquash = -1e9;
     this.lastNewRoach = -1e9;
     this.pendingMourn = 0;
+    this.free = false; // si le abriste el candado: sin collar ni cadena
     this.burn = 0; // qué tan tiznado está (0 a 1): sube en el microondas y se le pasa de a poco
     this.sleepVariant = null;
     // La bombilla parpadea de vez en cuando (cada medio minuto a un par de minutos).
@@ -999,6 +1002,7 @@ export class Scene {
     const recent = (when) => this.t - when < 120;
     const last = Math.max(this.lastPet, this.lastHit, this.lastToss);
     if (!recent(last)) return s;
+    if (this.free) s += "; ¡te abrieron el candado y el collar: estás libre, sin cadena!";
     if (this.t - this.lastSquash < 300) s += "; hace poco aplastaron a tu cucaracha mascota y estás muy triste";
     else if (this.t - this.lastNewRoach < 300) s += "; acaba de llegar una cucaracha nueva desde debajo del radiador y es tu nueva amiga";
     if (this.t - this.lastSting < 120) s += "; hace poquito te picó la abejita que vuela por el sótano";
@@ -1572,7 +1576,7 @@ export class Scene {
   // ¿Este dedo está tocando algo de la escena? (para que el zoom no mueva la vista mientras tanto)
   ownsPointer(id) {
     const p = this.touches.get(id);
-    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.grabbed));
+    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.grabbed));
   }
 
   listenTouches(canvas) {
@@ -1581,11 +1585,12 @@ export class Scene {
       const multi = this.touches.size > 0;
       const cx = e.clientX;
       const cy = e.clientY;
-      const lamp = this.lampAt(cx, cy);
+      const padlock = this.padlockAt(cx, cy);
+      const lamp = !padlock && this.lampAt(cx, cy);
       const micro = !lamp && this.activity === "micro" && this.ch.spot === "micro" && this.microAt(...this.toLow(cx, cy));
       const on = !lamp && !micro && this.hitTest(cx, cy);
       const roach = !lamp && !micro && !on && this.roachAt(cx, cy);
-      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on, lamp, micro, roach, multi, grabbed: false };
+      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock, lamp, micro, roach, padlock, multi, grabbed: false };
       this.touches.set(e.pointerId, p);
       if (multi) {
         // dos dedos = zoom: si lo tenías tomado, lo suelta
@@ -1595,7 +1600,7 @@ export class Scene {
           if (q.grabbed) (q.grabbed = false), this.release(true);
           if (q.chain) (q.chain = false), this.releaseChain();
         }
-      } else if (p.lamp || p.micro || p.roach) {
+      } else if (p.lamp || p.micro || p.roach || p.padlock) {
         // se resuelve al levantar el dedo
       } else if (!p.on && this.canGrabChain()) {
         // tocar la cadena: la tomas con el dedo y él queda colgando de la cadena
@@ -1631,6 +1636,7 @@ export class Scene {
       if (p.grabbed) return this.release(e.type !== "pointerup");
       if (p.chain) return this.releaseChain();
       const quick = e.type === "pointerup" && !p.moved && !p.multi && performance.now() - p.t0 < 350;
+      if (quick && p.padlock) return this.unlock();
       if (quick && p.lamp) return this.touchLamp(e.clientX, e.clientY);
       if (quick && p.micro) return this.exitMicro();
       if (quick && p.roach) return this.squashRoach();
@@ -1646,7 +1652,7 @@ export class Scene {
   // ---------- Colgarlo de la cadena ----------
 
   canGrabChain() {
-    if (!this.chain) return false;
+    if (!this.chain || this.free) return false;
     if (this.mode === "life" && ACTIVITIES[this.activity]?.keep) return false; // en el microondas o amarrado
     return !this.toss || ["down", "soft", "shake"].includes(this.toss.phase);
   }
@@ -2004,6 +2010,12 @@ export class Scene {
       ts.pvx = ts.vfx;
       let torque = -(600 / HANG) * Math.sin(ts.ang) - 3.2 * ts.av + (acc / HANG) * 0.9;
       ts.taut = taut;
+      // mientras lo tienes tomado, si su cuello llega al collar abierto, se lo pones
+      if (this.free && this.chain && this.tie) {
+        const end = this.chain[this.chain.length - 1];
+        const [ex, ey] = proj(end.x, end.y, end.z);
+        if (Math.hypot(ex - this.tie.x, ey - this.tie.y) < 10) this.reattach();
+      }
       ts.av = clamp(ts.av + torque * dt, -14, 14);
       ts.ang = clamp(ts.ang + ts.av * dt, -1.4, 1.4);
     } else if (ts.phase === "air") {
@@ -2099,6 +2111,7 @@ export class Scene {
 
   // La cadena lo sujeta del collar: no puede alejarse del radiador más que su largo.
   keepOnChain(ts) {
+    if (this.free) return false;
     const ch = this.ch;
     // se mide desde el radiador hasta su collar: el tope es justo cuando la cadena queda recta
     const A = CHAIN_ANCHOR;
@@ -2463,7 +2476,7 @@ export class Scene {
     const g = 420 * dt * dt;
     // inercia y gravedad (en el piso, el roce la frena)
     let motion = 0;
-    for (let i = 1; i < N; i++) {
+    for (let i = 1; i < (this.free ? N + 1 : N); i++) {
       const p = pts[i];
       const floor = p.z <= 0.05 ? 0.72 : 0.985;
       const vx = (p.x - p.px) * floor;
@@ -2484,7 +2497,7 @@ export class Scene {
     const BK = SPOTS.bucket;
     for (let it = 0; it < 20; it++) {
       Object.assign(pts[0], { x: A.x, y: A.y, z: A.z });
-      Object.assign(pts[N], { x: E.x, y: E.y, z: E.z });
+      if (!this.free) Object.assign(pts[N], { x: E.x, y: E.y, z: E.z });
       if (hang) for (let i = hang.gi0; i <= hang.gi; i++) Object.assign(pts[i], hang.grip);
       // cada eslabón mantiene su largo
       for (let i = 0; i < N; i++) {
@@ -2496,7 +2509,7 @@ export class Scene {
         const d = Math.hypot(dx, dy, dz) || 1e-6;
         const held = (j) => hang && j >= hang.gi0 && j <= hang.gi;
         const wa = i === 0 || held(i) ? 0 : 1;
-        const wb = i + 1 === N || held(i + 1) ? 0 : 1;
+        const wb = (i + 1 === N && !this.free) || held(i + 1) ? 0 : 1;
         if (!wa && !wb) continue;
         const k = (d - seg) / d / (wa + wb);
         a.x += dx * k * wa;
@@ -2507,8 +2520,9 @@ export class Scene {
         b.z -= dz * k * wb;
       }
       // choca con el piso, las paredes y el balde
-      for (let i = 1; i < N; i++) {
+      for (let i = 1; i <= N; i++) {
         const p = pts[i];
+        if (i === N && !this.free) continue;
         if (hang && i >= hang.gi0 && i <= hang.gi) continue;
         if (p.z < 0) p.z = 0;
         p.x = clamp(p.x, 0.6, 95.5);
@@ -2569,7 +2583,7 @@ export class Scene {
       b.dim(sx, sy, 0.18);
     }
     const scr = pts.map((p) => proj(p.x, p.y, p.z));
-    scr[N] = [this.tie.x + 0.5, this.tie.y + 0.5];
+    if (!this.free) scr[N] = [this.tie.x + 0.5, this.tie.y + 0.5];
     // cadena negra con brillitos en los eslabones (más claros si está estirada)
     const c1 = col(taut ? "#1e1e1e" : "#0b0b0b");
     const c2 = col(taut ? "#9a9a9a" : "#7a7a7a");
@@ -2586,6 +2600,17 @@ export class Scene {
         b.set(x, y + 1, c1);
         b.set(x, y, step++ % 3 === 2 ? c2 : c1);
       }
+    }
+    if (this.free) {
+      // el collar abierto, tirado en el piso al final de la cadena
+      const [cx, cy] = scr[N];
+      const X = Math.round(cx);
+      const Y = Math.round(cy);
+      const k = col("#141414");
+      const hi = col("#4a4a4a");
+      for (const [dx, dy] of [[-3, 0], [-3, -1], [-2, -2], [-1, -2], [0, -2], [1, -2], [2, -1], [-2, 1], [-1, 1]]) b.set(X + dx, Y + dy, k);
+      b.set(X - 1, Y - 2, hi), b.set(X + 3, Y, k), b.set(X + 3, Y + 1, k); // abierto de un lado
+      b.set(X, Y + 1, col("#9aa0a6")); // la argolla
     }
   }
 
@@ -2686,9 +2711,10 @@ export class Scene {
       const dark = col("#7a5410");
       const body = col("#e0ad2e");
       const hi = col("#fff0a8");
-      // arco de arriba
+      // arco de arriba (abierto: levantado y girado hacia un lado)
       const arc = col("#c9cdd2"); // el arco es de acero
-      b.set(X - 1, Y - 1, arc), b.set(X - 1, Y - 2, arc), b.set(X, Y - 3, arc), b.set(X + 1, Y - 2, col("#8a8f96")), b.set(X + 1, Y - 1, arc);
+      if (this.free) b.set(X - 1, Y - 2, arc), b.set(X - 1, Y - 3, arc), b.set(X - 1, Y - 4, arc), b.set(X - 2, Y - 5, arc), b.set(X - 3, Y - 5, col("#8a8f96")), b.set(X - 4, Y - 4, arc);
+      else b.set(X - 1, Y - 1, arc), b.set(X - 1, Y - 2, arc), b.set(X, Y - 3, arc), b.set(X + 1, Y - 2, col("#8a8f96")), b.set(X + 1, Y - 1, arc);
       // cuerpo
       for (let dy = 0; dy <= 3; dy++) for (let dx = -2; dx <= 2; dx++) b.set(X + dx, Y + dy, Math.abs(dx) === 2 || dy === 3 ? dark : dx === -1 && dy === 0 ? hi : body);
       b.set(X, Y + 1, dark), b.set(X, Y + 2, dark); // ojo de la llave
@@ -2804,13 +2830,13 @@ export class Scene {
       if (seat.pose === "curl") {
         // acurrucado abrazando las rodillas, tendido de lado; respira despacito
         const v = this.sleepVariant || { view: "front", side: 1 };
-        sprite = buildSprite({ view: v.view, pose: "hug", mood: "neutral", blink: true, t, burn: this.burn });
+        sprite = buildSprite({ view: v.view, pose: "hug", mood: "neutral", blink: true, t, burn: this.burn, collar: !this.free });
         const breathe = 1 + Math.sin(t * 2) * 0.03;
         map = blitX(b, sprite, sx + nx, sy - 8 + ny, 14, 20, (v.side * Math.PI) / 2, breathe, 1);
       } else {
         // boca abajo con la cara metida en el plato, brazos abiertos como nadando
         const [bx, by] = proj(BOWL.x, BOWL.y, 0);
-        sprite = buildSprite({ view: "back", pose: "flail", frame: Math.floor(t * 2) % 2, t, burn: this.burn });
+        sprite = buildSprite({ view: "back", pose: "flail", frame: Math.floor(t * 2) % 2, t, burn: this.burn, collar: !this.free });
         // tendido en el piso: el cuerpo se ve acortado hacia atrás
         map = blitX(b, sprite, bx + nx, by - 2 + ny, 14, 8, Math.PI + Math.sin(t * 1.5) * 0.05, 1, 0.6);
       }
@@ -2836,7 +2862,7 @@ export class Scene {
     let sprite;
     let mirror = false;
     if (seat?.pose === "prone") {
-      sprite = buildProne({ blink: ch.blink > 0, t, burn: this.burn });
+      sprite = buildProne({ blink: ch.blink > 0, t, burn: this.burn, collar: !this.free });
     } else {
       let pose = seat ? seat.pose : ch.moving ? "walk" : "stand";
       const frame = ch.frame;
@@ -2853,6 +2879,7 @@ export class Scene {
         flip: ch.mirror,
         mirrorAt: Math.floor(t / 5) % 2 ? "us" : "self", // a ratos te apunta con el espejo, a ratos se mira
         burn: this.burn,
+        collar: !this.free,
       });
       mirror = ch.mirror;
     }
@@ -3016,7 +3043,7 @@ export class Scene {
     const sh = clamp(1 - ch.z / 70, 0.45, 1);
     for (let y = -2; y <= 2; y++) for (let x = -12; x <= 12; x++) if ((x / (6.5 * sh * wide)) ** 2 + (y / (2.4 * sh)) ** 2 <= 1) b.dim(shx + x, shy + y, 0.3 * sh);
 
-    const sprite = buildSprite({ view, pose, frame, mood, t, arm, burn: this.burn });
+    const sprite = buildSprite({ view, pose, frame, mood, t, arm, burn: this.burn, collar: !this.free });
     const map = blitX(b, sprite, at[0], at[1], pivX, pivY, ang, sx, sy);
     this.dispAng = ang;
     const [ax, ay] = map(sprite.tie.x + 0.5, sprite.tie.y + 0.5);
@@ -3062,6 +3089,33 @@ export class Scene {
     const [cx, cy] = proj(BULB.x, BULB.y, 72);
     const L = 72 - BULB.z;
     return [cx + Math.sin(this.lamp.ang) * L, cy + Math.cos(this.lamp.ang) * L];
+  }
+
+  padlockAt(cx, cy) {
+    const [x, y] = this.toLow(cx, cy);
+    const [px, py] = proj(CHAIN_ANCHOR.x, CHAIN_ANCHOR.y, CHAIN_ANCHOR.z);
+    return Math.hypot(x - px, y - (py + 1)) < 5;
+  }
+
+  // Abres el candado: se abre también el collar y queda libre.
+  unlock() {
+    if (this.free) return;
+    if (this.toss?.phase === "chain") this.releaseChain();
+    this.free = true;
+    this.env("clunk", 0.6);
+    if (this.moodUntil !== Infinity) (this.mood = "happy"), (this.moodUntil = this.t + 6);
+    this.emote = { name: "heart", color: col("#ff6b8a"), start: this.t, until: this.t + 2 };
+    this.quip("happy", true);
+    this.lastInteraction = this.t;
+  }
+
+  // Lo llevas hasta el collar abierto: se lo vuelves a poner y el candado se cierra.
+  reattach() {
+    this.free = false;
+    this.env("clunk", 0.8);
+    if (this.moodUntil !== Infinity) (this.mood = "sad"), (this.moodUntil = this.t + 5);
+    this.quip("sad", true);
+    this.lastInteraction = this.t;
   }
 
   lampAt(cx, cy) {
