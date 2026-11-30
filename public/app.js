@@ -1059,9 +1059,9 @@ new MutationObserver(() => {
     const w = canvas.offsetWidth;
     const h = canvas.offsetHeight;
     z = Math.min(MAX, Math.max(1, z));
-    // la vista no se sale del dibujo
-    tx = Math.min(0, Math.max(w - w * z, tx));
-    ty = Math.min(0, Math.max(h - h * z, ty));
+    // la vista puede llegar hasta la orilla del dibujo (así cualquier cuarto queda al medio)
+    tx = Math.min(w / 2, Math.max(w / 2 - w * z, tx));
+    ty = Math.min(h / 2, Math.max(h / 2 - h * z, ty));
     if (z < 1.02) z = 1, tx = 0, ty = 0;
     canvas.style.transform = z === 1 ? "" : `translate(${tx}px, ${ty}px) scale(${z})`;
     resetBtn.hidden = z === 1;

@@ -2465,8 +2465,15 @@ export class Scene {
 
   // Qué cuarto queda al centro de la pantalla.
   lookingAt() {
-    const st = this.canvas.parentElement.getBoundingClientRect();
-    const [lx, ly] = this.toLow(st.left + st.width / 2, st.top + st.height / 2);
+    // el centro de la zona donde está el dibujo (sin contar los márgenes de los botones)
+    const par = this.canvas.parentElement;
+    const st = par.getBoundingClientRect();
+    const cs = getComputedStyle(par);
+    const pl = parseFloat(cs.paddingLeft) || 0;
+    const pt = parseFloat(cs.paddingTop) || 0;
+    const cx = st.left + pl + (st.width - pl - (parseFloat(cs.paddingRight) || 0)) / 2;
+    const cy = st.top + pt + (st.height - pt - (parseFloat(cs.paddingBottom) || 0)) / 2;
+    const [lx, ly] = this.toLow(cx, cy);
     if (!this.zoomed) {
       // viendo todo: arriba si él está arriba; abajo, la pared del medio queda cortada
       const r = this.ch ? roomOf(this.ch) : 1;
