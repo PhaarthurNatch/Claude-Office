@@ -893,6 +893,7 @@ const SPOTS = {
   pantryEat: { x: 44, y: 54, z: 0, level: 1, pose: "sit", view: "front" }, // sentado comiendo
   center3: { x: 50, y: 66, z: 0, level: 1, pose: "stand", view: "front" },
   bedHere: { x: 50, y: 50, z: 0, pose: "curl" }, // dormir donde está (se mueve)
+  drawHere: { x: 50, y: 50, z: 0, pose: "prone" }, // dibujar en el suelo del cuarto donde está (se mueve)
   fridge: { x: 107, y: 21, z: 0, level: 1, pose: "stand", view: "back" }, // abriendo el refri
   stool: { x: 134, y: 69, z: 14, level: 1, pose: "perch", view: "front" }, // en una banqueta de la isla
   stove: { x: 125, y: 16, z: 0, level: 1, pose: "stand", view: "back" }, // mirando la olla
@@ -1015,6 +1016,7 @@ const ACTIVITIES = {
   wall: { spot: "bucket", label: "mirando por su ventana", thoughts: "wall" },
   roach: { spot: "roach", label: "con su cucaracha", arm: "pet" },
   draw: { spot: "drawing", label: "dibujando" },
+  draw_here: { spot: "drawHere", label: "dibujando" },
   pipes: { spot: "pipe", label: "escuchando los tubos", arm: "ear" },
   treasures: { spot: "treasure", label: "ordenando sus cosas", arm: "pet" },
   dust: { spot: "light", label: "mirando el polvo flotar", arm: "reach" },
@@ -1256,14 +1258,22 @@ export class Scene {
 
   // Le pediste un dibujo: va a su papel, dibuja un rato y te lo trae.
   drawGift(onDone) {
-    if (this.toss || ACTIVITIES[this.activity]?.keep || !this.canReach("drawing")) return setTimeout(onDone, 600);
-    this.gift = { phase: "go", onDone, until: 0 };
+    if (this.toss || ACTIVITIES[this.activity]?.keep) return setTimeout(onDone, 600);
+    const ch = this.ch;
+    // en su sótano usa su papel de siempre; en otro cuarto, se tira al suelo ahí mismo
+    let spot = "drawing";
+    if (roomOf(ch) !== 1 || ch.onStairs) {
+      const p = ch.onStairs ? { x: 30, y: 178, level: 0 } : { x: ch.x, y: ch.y, level: ch.level || 0 };
+      Object.assign(SPOTS.drawHere, p);
+      spot = "drawHere";
+    }
+    this.gift = { phase: "go", onDone, until: 0, spot };
     this.mode = "life";
     this.thinking = false;
-    this.activity = "draw";
+    this.activity = spot === "drawing" ? "draw" : "draw_here";
     this.activityUntil = Infinity;
-    this.ch.spot = null;
-    this.goTo("drawing");
+    ch.spot = null;
+    this.goTo(spot);
     this.lastInteraction = this.t;
   }
 
@@ -1272,7 +1282,7 @@ export class Scene {
     const ch = this.ch;
     const t = this.t;
     if (!g || this.toss) return;
-    if (g.phase === "go" && ch.spot === "drawing" && ch.arrived && ch.seat && ch.sitT > 0.9) {
+    if (g.phase === "go" && ch.spot === g.spot && ch.arrived && ch.seat && ch.sitT > 0.9) {
       g.phase = "drawing";
       g.until = t + 6;
     } else if (g.phase === "drawing" && t > g.until) {
@@ -1280,7 +1290,8 @@ export class Scene {
       g.phase = "deliver";
       this.mode = "attend";
       this.goTo("center");
-    } else if (g.phase === "deliver" && ch.spot === "center" && ch.arrived) {
+      g.deliver = ch.spot; // el centro del cuarto donde está
+    } else if (g.phase === "deliver" && ch.spot === g.deliver && ch.arrived) {
       this.gift = null;
       this.lastInteraction = t;
       if (this.moodUntil !== Infinity) (this.mood = "happy"), (this.moodUntil = t + 5);
@@ -1383,6 +1394,9 @@ export class Scene {
     // a oscuras se duerme
     if (this.ch && this.roomDark(roomOf(this.ch)) && this.mode === "life") return this.sleepActivity();
     options = options.filter(([a]) => rooms.includes(roomOf(SPOTS[ACTIVITIES[a].spot])));
+    // hace las cosas del cuarto donde está; solo de vez en cuando se va a otro
+    const here = options.filter(([a]) => roomOf(SPOTS[ACTIVITIES[a].spot]) === room);
+    if (here.length && Math.random() < 0.85) options = here;
     if (!options.length) options = [[{ 1: "corner", 2: "explore", 3: "explore3", 4: "explore4" }[room], 1]];
     const pool = options.length > 1 ? options.filter(([a]) => a !== this.activity) : options;
     let r = Math.random() * pool.reduce((sum, [, w]) => sum + w, 0);
@@ -1703,7 +1717,7 @@ export class Scene {
       const [px, py] = proj(1.5, 76, 30 + Math.random() * 20);
       this.spawn("sound", px + 2, py);
     }
-    if ((doing === "draw" || this.mode === "work") && ch.arrived && Math.random() < dt * 0.8) this.spawn("spark", this.head.x + 11, this.head.y + 16); // en la punta del crayón
+    if ((doing === "draw" || doing === "draw_here" || this.mode === "work") && ch.arrived && Math.random() < dt * 0.8) this.spawn("spark", this.head.x + 11, this.head.y + 16); // en la punta del crayón
     // Polvo flotando en la luz de la bombilla (no si está apagada)
     if (t > this.nextDust) {
       // polvo flotando bajo cada bombilla prendida (la de la despensa, solo si la estás mirando)
@@ -1778,7 +1792,7 @@ export class Scene {
       this.nextBzz = t + (this.bee.mode === "attack" ? 1.5 : 12 + Math.random() * 13);
     }
     // (la cucaracha camina en silencio)
-    if ((doing === "draw" || (this.mode === "work" && ch.arrived)) && t > (this.nextScribble || 0)) {
+    if ((doing === "draw" || doing === "draw_here" || (this.mode === "work" && ch.arrived)) && t > (this.nextScribble || 0)) {
       this.env("scribble");
       this.nextScribble = t + 6 + Math.random() * 6;
     }
@@ -1803,8 +1817,9 @@ export class Scene {
     // empujón por el piso tras un golpe: se desliza y después vuelve caminando a lo suyo
     if (this.push && !this.toss) {
       const pu = this.push;
-      ch.x = clamp(ch.x + pu.vx * dt, 5, 91);
-      ch.y = clamp(ch.y + pu.vy * dt, 5, 91);
+      const rb = { 1: [5, 91, 5, 91], 2: [5, 91, 101, 187], 3: [5, 91, 5, 91], 4: [103, 187, 5, 91] }[roomOf(ch)];
+      ch.x = clamp(ch.x + pu.vx * dt, rb[0], rb[1]);
+      ch.y = clamp(ch.y + pu.vy * dt, rb[2], rb[3]);
       const k = Math.exp(-7 * dt);
       pu.vx *= k;
       pu.vy *= k;
@@ -3510,10 +3525,6 @@ export class Scene {
     });
     fillTop(b, 0, 96, ROOM2.x1, 99, capZ(H), () => col("#3a3a3a"));
     fillX(b, ROOM2.x1, 96, 99, -6, H, () => col("#161616"));
-    if (open) {
-      // la puerta abierta, girada hacia el cuarto de las escaleras
-      fillX(b, D.x0, 96, 96 + (D.x1 - D.x0), 0, Math.min(D.h, H), (X, y, z) => (Math.floor(y) % 4 === 0 ? col("#3e2a1a") : col("#6a4a2e")));
-    }
   }
 
   // Escalera de madera junto a la pared, subiendo hacia atrás
@@ -3537,6 +3548,12 @@ export class Scene {
       });
     });
     add(1, () => this.drawStairs(b));
+    if (this.doorOpen) {
+      // la puerta abierta, girada hacia este cuarto (en orden con él)
+      const D = DOOR;
+      const H = lerp(7, 72, this.cam);
+      add(D.x0 + 96 + (D.x1 - D.x0) / 2, () => fillX(b, D.x0, 96, 96 + (D.x1 - D.x0), 0, Math.min(D.h, H), (X, y) => (Math.floor(y) % 4 === 0 ? col("#3e2a1a") : col("#6a4a2e"))));
+    }
     // barriles junto a la pared de atrás
     for (const [x, y] of [[80, 104], [88, 112], [70, 106]]) add(x + y, () => this.drawBarrel(b, x, y));
     // cajas de madera con cosas
@@ -3685,13 +3702,14 @@ export class Scene {
     fillTop(b, 96, 0, 99, 96, capZ(UP + 72), () => cap);
     fillY(b, 96, 96, 99, UP, UP + 72, () => edge);
     // la puerta abierta: girada hacia adentro de la cocina
-    if (this.door4Open) fillY(b, K.y1, 99, 99 + (K.y1 - K.y0), UP, UP + K.h, (x) => (x > 98 + (K.y1 - K.y0) ? col("#8a8272") : Math.floor(x) % 4 === 0 ? col("#aaa190") : col("#c4bcab")));
     ZCLIP = outer;
     const items = [];
     const add = (depth, draw, solid = true) => items.push({ depth, draw, solid });
     const cab = M("#cfc8b6", { rim: "#e2dccc" }); // muebles blancos
     const counterTop = (x, y, w, d, z) => box(b, x, y, z, w, d, 1.5, M("#3a3d42", { rim: "#5a5e64" }));
     const wood = col("#6a4a2e");
+    // la puerta abierta, girada hacia adentro de la cocina (en orden con él: si pasa por detrás, la hoja lo tapa)
+    if (this.door4Open) add(99 + (K.y1 - K.y0) / 2 + K.y1, () => fillY(b, K.y1, 99, 99 + (K.y1 - K.y0), UP, UP + K.h, (x) => (x > 98 + (K.y1 - K.y0) ? col("#8a8272") : Math.floor(x) % 4 === 0 ? col("#aaa190") : col("#c4bcab"))));
     // el reloj (con la hora de verdad), sobre el lavaplatos
     add(0, () => {
       const [cx, cy] = proj(152, 0, UP + 50);
