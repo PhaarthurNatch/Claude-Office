@@ -5,7 +5,7 @@ import { Voice } from "./voice.js";
 import { initCloud } from "./cloud.js";
 
 // La versión de la app (súbela junto con CACHE en sw.js en cada cambio)
-const APP_VERSION = "v10";
+const APP_VERSION = "v11";
 document.getElementById("version").textContent = APP_VERSION;
 
 // localStorage puede fallar (modo privado, almacenamiento bloqueado): la app sigue igual sin él.
