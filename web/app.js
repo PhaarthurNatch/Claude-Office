@@ -1,11 +1,11 @@
 // Abuse Goblin — versión web para cualquiera: sin servidor ni Claude.
 // Cada navegador tiene su propio duende (todo se guarda en este dispositivo).
-import { Scene, makeDrawing } from "./scene.js";
+import { Scene, makeDrawing, buildSprite, OUTFIT_OPTIONS } from "./scene.js";
 import { Voice } from "./voice.js";
 import { initCloud } from "./cloud.js";
 
 // La versión de la app (súbela junto con CACHE en sw.js en cada cambio)
-const APP_VERSION = "v13";
+const APP_VERSION = "v14";
 document.getElementById("version").textContent = APP_VERSION;
 
 // localStorage puede fallar (modo privado, almacenamiento bloqueado): la app sigue igual sin él.
@@ -114,6 +114,7 @@ function snapshot() {
     doorsOpen: { ...(s.doorsOpen || {}) }, // las puertas del resto de la casa
     sw2: Object.fromEntries([5, 6, 8, 9, 10, 11, 12].map((r) => [r, s[`lightSwitch${r}`] !== false])),
     mud: s.mud || 0,
+    outfit: { ...(s.outfit || {}) },
     vase: s.vaseFlowers || 0,
   };
 }
@@ -153,6 +154,7 @@ function applyState(d) {
   if (d.doorsOpen && s.doorsOpen) for (const [k, v] of Object.entries(d.doorsOpen)) if (/^\d+$/.test(k)) s.doorsOpen[k] = Boolean(v);
   if (d.sw2) for (const [k, v] of Object.entries(d.sw2)) if (/^\d+$/.test(k)) s[`lightSwitch${k}`] = v !== false;
   s.mud = num(d.mud, 0, 1, 0);
+  if (d.outfit && s.outfit) for (const k of ["skin", "shirt", "hat", "pants"]) if (OUTFIT_OPTIONS[k].some((o) => o.id === d.outfit[k])) s.outfit[k] = d.outfit[k];
   s.vaseFlowers = Math.round(num(d.vase, 0, 5, 0));
   try {
     s.restoreGoblin?.(d.goblin); // vuelve a estar donde estaba, haciendo lo mismo
@@ -512,3 +514,60 @@ setInterval(() => {
   const busy = scene.mode !== "life" || scene.gift || scene.toss || scene.meal || scene.roomDark?.(scene.ch.level ? (scene.ch.y > 96 ? 4 : 3) : scene.ch.y > 96 ? 2 : 1);
   if (!document.hidden && !busy && Math.random() < 0.06) giftDrawing();
 }, 60000);
+
+// ---------- El ropero del dormitorio: ropa y color ----------
+const wardDlg = document.getElementById("wardrobe-dialog");
+const wardOpts = document.getElementById("ward-opts");
+const wardCanvas = document.getElementById("ward-preview");
+const WARD_TITLES = { skin: "Color", shirt: "Polera", hat: "Gorro", pants: "Trapo" };
+let draft = null;
+function drawPreview() {
+  const sp = buildSprite({ outfit: draft, t: performance.now() / 1000, mood: "happy" });
+  wardCanvas.width = sp.w;
+  wardCanvas.height = sp.h;
+  const ctx = wardCanvas.getContext("2d");
+  const img = ctx.createImageData(sp.w, sp.h);
+  new Uint32Array(img.data.buffer).set(sp.g);
+  ctx.putImageData(img, 0, 0);
+}
+function buildWardrobe() {
+  wardOpts.textContent = "";
+  for (const kind of ["skin", "shirt", "hat", "pants"]) {
+    const h = document.createElement("h3");
+    h.textContent = WARD_TITLES[kind];
+    const row = document.createElement("div");
+    row.className = "ward-row";
+    for (const opt of OUTFIT_OPTIONS[kind]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "ward-chip" + (draft[kind] === opt.id ? " on" : "");
+      if (opt.c) {
+        const sw = document.createElement("i");
+        sw.style.background = opt.c[0];
+        b.appendChild(sw);
+      }
+      b.append(opt.label);
+      b.addEventListener("click", () => {
+        draft[kind] = opt.id;
+        buildWardrobe();
+        drawPreview();
+      });
+      row.appendChild(b);
+    }
+    wardOpts.append(h, row);
+  }
+}
+scene.onWardrobe = () => {
+  draft = { ...scene.outfit };
+  buildWardrobe();
+  drawPreview();
+  wardDlg.showModal();
+};
+document.getElementById("ward-ok").addEventListener("click", () => {
+  scene.dress(draft);
+  wardDlg.close();
+  save();
+});
+document.getElementById("ward-close").addEventListener("click", () => wardDlg.close());
+wardDlg.addEventListener("close", () => (scene.wardrobeOpenUntil = 0));
+wardDlg.addEventListener("click", (e) => e.target === wardDlg && wardDlg.close());

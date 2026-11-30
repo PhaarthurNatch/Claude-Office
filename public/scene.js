@@ -256,6 +256,59 @@ const PAL = {
   V: col("#4b3066"),
 };
 
+// El ropero: colores de piel, poleras, gorros y trapos (la app arma el menú con esto)
+export const OUTFIT_OPTIONS = {
+  skin: [
+    { id: "verde", label: "Verde", c: ["#789c54", "#5f7f42", "#93b86c"] },
+    { id: "azul", label: "Azul", c: ["#5a8ac0", "#466c98", "#7aa8d8"] },
+    { id: "morado", label: "Morado", c: ["#8a6ab0", "#6c5290", "#a88ad0"] },
+    { id: "rojo", label: "Rojo", c: ["#c06a5a", "#9a5246", "#d88a7a"] },
+    { id: "amarillo", label: "Amarillo", c: ["#c8b048", "#a08a36", "#e0cc6a"] },
+    { id: "rosado", label: "Rosado", c: ["#d890a8", "#b07088", "#eab0c4"] },
+    { id: "gris", label: "Gris", c: ["#8a9090", "#6c7272", "#a8aeae"] },
+  ],
+  shirt: [
+    { id: "", label: "Sin polera" },
+    { id: "roja", label: "Roja", c: ["#c94a3a", "#a03a2e"] },
+    { id: "azul", label: "Azul", c: ["#3a7ac9", "#2e5e9e"] },
+    { id: "amarilla", label: "Amarilla", c: ["#e0b445", "#b8902e"] },
+    { id: "verde", label: "Verde", c: ["#4aa05a", "#3a7e46"] },
+    { id: "rayas", label: "A rayas", c: ["#f0ece0", "#c94a3a"] },
+    { id: "negra", label: "Negra", c: ["#2e2e2e", "#1c1c1c"] },
+  ],
+  hat: [
+    { id: "", label: "Sin gorro" },
+    { id: "lana", label: "Gorro de lana" },
+    { id: "gorra", label: "Gorra" },
+    { id: "corona", label: "Corona" },
+    { id: "sombrero", label: "Sombrero de copa" },
+    { id: "flor", label: "Flor" },
+  ],
+  pants: [
+    { id: "gris", label: "Gris", c: ["#8b8b82", "#6c6c64"] },
+    { id: "cafe", label: "Café", c: ["#7a5a3a", "#5a4028"] },
+    { id: "azul", label: "Azul", c: ["#3a5a8a", "#2a4068"] },
+    { id: "rojo", label: "Rojo", c: ["#a83a2e", "#7a2a20"] },
+    { id: "negro", label: "Negro", c: ["#2e2e2e", "#1a1a1a"] },
+  ],
+};
+const optionOf = (kind, id) => OUTFIT_OPTIONS[kind].find((o) => o.id === id);
+
+// Cambia el color de su piel y de su trapo
+function recolor(g, outfit) {
+  if (!outfit) return;
+  const skin = optionOf("skin", outfit.skin);
+  const pants = optionOf("pants", outfit.pants);
+  const map = new Map();
+  if (skin && skin.id !== "verde") [PAL.g, PAL.G, PAL.L].forEach((c, i) => map.set(c, col(skin.c[i])));
+  if (pants && pants.id !== "gris") [PAL.r, PAL.R].forEach((c, i) => map.set(c, col(pants.c[i])));
+  if (!map.size) return;
+  for (let i = 0; i < g.length; i++) {
+    const c = map.get(g[i]);
+    if (c) g[i] = c;
+  }
+}
+
 // Ojo morado alrededor del ojo en (x, y0..y0+3): más oscuro abajo y hacia afuera.
 // k: qué tan fresco está el moretón (1 = morado oscuro; al sanar pasa a amarillento y desaparece)
 const bruiseCache = new Map();
@@ -431,9 +484,19 @@ export function buildSprite(o = {}) {
   }
 
   // Torso flaquito y brazos
-  for (let y = 15; y <= 20; y++) for (let x = 10; x <= 15; x++) U(x, y, x === 15 || y === 20 ? PAL.G : PAL.g);
-  U(12, 14, PAL.G), U(13, 14, PAL.G);
-  if (!back) U(12, 18, PAL.G); // ombligo
+  const shirt = optionOf("shirt", o.outfit?.shirt || "");
+  if (shirt?.c) {
+    // la polera
+    const a = col(shirt.c[0]);
+    const z = col(shirt.c[1]);
+    const stripes = shirt.id === "rayas";
+    for (let y = 15; y <= 20; y++) for (let x = 10; x <= 15; x++) U(x, y, stripes ? (y % 2 ? z : x === 15 ? tweak(a, -0.15) : a) : x === 15 || y === 20 ? z : a);
+    U(12, 14, PAL.G), U(13, 14, PAL.G);
+  } else {
+    for (let y = 15; y <= 20; y++) for (let x = 10; x <= 15; x++) U(x, y, x === 15 || y === 20 ? PAL.G : PAL.g);
+    U(12, 14, PAL.G), U(13, 14, PAL.G);
+    if (!back) U(12, 18, PAL.G); // ombligo
+  }
   const leftArm = () => {
     for (let y = 16; y <= 20; y++) U(9, y, PAL.g);
     U(8, 21, PAL.g);
@@ -494,7 +557,27 @@ export function buildSprite(o = {}) {
     U(9, 4, PAL.b), U(10, 4, PAL.b), U(10, 3, PAL.B);
   }
   const sway = Math.sin(t * 2) > 0.5 ? 1 : 0;
-  U(12 + sway, -1, PAL.g), U(13, 0, PAL.g); // pelito
+  const hat = o.outfit?.hat;
+  if (!hat || hat === "flor") U(12 + sway, -1, PAL.g), U(13, 0, PAL.g); // pelito
+  if (hat === "lana") {
+    for (let y = 0; y <= 2; y++) for (let x = 7; x <= 19; x++) U(x, y, x % 3 === 0 ? col("#a03a2e") : col("#c94a3a"));
+    for (let x = 6; x <= 20; x++) U(x, 3, col("#e8e4d8"));
+    U(12, -1, col("#f0ece0")), U(13, -1, col("#f0ece0")), U(12, -2, col("#f0ece0")), U(13, -2, col("#f0ece0"));
+  } else if (hat === "gorra") {
+    for (let y = 0; y <= 2; y++) for (let x = 7; x <= 19; x++) U(x, y, col("#3a7ac9"));
+    for (let x = back ? 2 : 14; x <= (back ? 12 : 24); x++) U(x, 3, col("#2e5e9e"));
+    U(13, -1, col("#e0b445"));
+  } else if (hat === "corona") {
+    for (let y = 0; y <= 2; y++) for (let x = 8; x <= 18; x++) U(x, y, y === 2 ? col("#b8902e") : col("#e0b445"));
+    for (const x of [8, 10, 13, 16, 18]) U(x, -1, col("#e0b445"));
+    U(13, -2, col("#e0b445")), U(13, 1, col("#c94a3a")), U(10, 1, col("#3a7ac9")), U(16, 1, col("#4aa05a"));
+  } else if (hat === "sombrero") {
+    for (let y = -2; y <= 2; y++) for (let x = 9; x <= 17; x++) U(x, y, y === 1 ? col("#a03a2e") : col("#1c1c1c"));
+    for (let x = 6; x <= 20; x++) U(x, 3, col("#141414"));
+  } else if (hat === "flor") {
+    const fx = back ? 8 : 17;
+    U(fx, 1, col("#f2c230")), U(fx - 1, 1, col("#e0483b")), U(fx + 1, 1, col("#e0483b")), U(fx, 0, col("#e0483b")), U(fx, 2, col("#e0483b"));
+  }
 
   // Collar negro y grueso en el cuello, con la argolla donde se engancha la cadena (si está libre, no lo tiene)
   if (o.collar !== false) {
@@ -706,6 +789,7 @@ export function buildSprite(o = {}) {
 
   scorch(g, W, o.burn || 0);
   muddy(g, W, o.mud || 0);
+  recolor(g, o.outfit);
   // Contorno automático
   const out = g.slice();
   for (let y = 0; y < H; y++) {
@@ -748,7 +832,7 @@ function scorch(g, W, burn) {
   }
 }
 
-function buildProne({ blink = false, t = 0, burn = 0, mud = 0, collar = true, bruise: bruiseK = 1 }) {
+function buildProne({ blink = false, t = 0, burn = 0, mud = 0, outfit = null, collar = true, bruise: bruiseK = 1 }) {
   const W = 30;
   const H = 22;
   const g = new Uint32Array(W * H);
@@ -787,6 +871,7 @@ function buildProne({ blink = false, t = 0, burn = 0, mud = 0, collar = true, br
   P(22 + sc, 18, col("#e0483b")), P(23 + sc, 19, col("#e0483b"));
   scorch(g, W, burn);
   muddy(g, W, mud);
+  recolor(g, outfit);
   const out = g.slice();
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x;
@@ -1040,7 +1125,7 @@ const AVOID = {
   4: [{ x0: 96, x1: 192, y0: 0, y1: 14 }, { x0: 127, x1: 153, y0: 39, y1: 63 }, { x0: 168, x1: 188, y0: 70, y1: 90 }],
   5: [{ x0: 0, x1: 22, y0: 100, y1: 192 }, { x0: 24, x1: 96, y0: 96, y1: 118 }, { x0: 34, x1: 50, y0: 130, y1: 174 }, { x0: 54, x1: 72, y0: 142, y1: 164 }, { x0: 84, x1: 96, y0: 136, y1: 168 }, { x0: 54, x1: 80, y0: 180, y1: 192 }],
   6: [{ x0: 96, x1: 192, y0: 96, y1: 112 }],
-  7: [{ x0: 250, x1: 284, y0: 110, y1: 154 }, { x0: 255, x1: 270, y0: 32, y1: 48 }, { x0: 224, x1: 248, y0: 82, y1: 92 }, { x0: 192, x1: 288, y0: 0, y1: 12 }],
+  7: [{ x0: 208, x1: 216, y0: 66, y1: 74 }, { x0: 250, x1: 284, y0: 110, y1: 154 }, { x0: 255, x1: 270, y0: 32, y1: 48 }, { x0: 224, x1: 248, y0: 82, y1: 92 }, { x0: 192, x1: 288, y0: 0, y1: 12 }],
   8: [{ x0: 24, x1: 96, y0: 96, y1: 118 }, { x0: 0, x1: 12, y0: 138, y1: 168 }],
   9: [{ x0: 18, x1: 76, y0: 0, y1: 46 }, { x0: 0, x1: 13, y0: 54, y1: 86 }],
   10: [{ x0: 96, x1: 192, y0: 0, y1: 12 }, { x0: 144, x1: 178, y0: 28, y1: 47 }],
@@ -1081,6 +1166,14 @@ for (const id of ROOM_IDS) {
     return touchX || touchY;
   });
 }
+// ¿El cuarto a está delante del cuarto b (mismo piso) y lo tapa en la pantalla?
+const occludes = (a, b) => {
+  const A = ROOMS[a];
+  const B = ROOMS[b];
+  if (a === b || !A || !B || A.level !== B.level) return false;
+  if (!(A.x0 >= B.x1 || A.y0 >= B.y1)) return false;
+  return Math.min(A.x1 - A.y0, B.x1 - B.y0) > Math.max(A.x0 - A.y1, B.x0 - B.y1); // se cruzan en la pantalla
+};
 const floorOf = (p) => clamp(Math.round(baseZ(p) / UP), 0, 2);
 // La escalera que sube de la sala al segundo piso: contra la pared del fondo, de derecha a izquierda.
 const UPST = { x0: 26, x1: 90, y0: 97, y1: 115 };
@@ -1135,7 +1228,9 @@ const SWITCHES = {
   10: { plane: "y", at: 0, a: 108, z: 2 * UP + 30 },
   11: { plane: "y", at: 96, a: 106, z: 2 * UP + 30 },
   12: { plane: "y", at: 144, a: 108, z: 2 * UP + 30 },
+  7: { plane: "x", at: 192, a: 58, z: UP + 30 },
 };
+const LAMPPOST = { x: 212, y: 70, h: 30 }; // el farol del patio (de noche)
 // dónde gotean los tubos (uniones del tubo de la pared izquierda y el tubo de arriba a la derecha)
 const DRIPS = [
   { x: 4.6, y: 75.5, z: 20 },
@@ -1250,6 +1345,7 @@ const ACTIVITIES = {
   explore9: { spot: "center9", label: "en el dormitorio" },
   bed_jump: { spot: "bedJump", label: "saltando en la cama", jump: true },
   wardrobe: { spot: "wardrobe", label: "mirando en el ropero", peek: true },
+  dressing: { spot: "wardrobe", label: "cambiándose de ropa en el ropero", peek: true },
   sleep_bed: { spot: "bedSleep", label: "durmiendo en la cama grande", sleep: true },
   explore10: { spot: "center10", label: "en el baño del dormitorio" },
   tub10: { spot: "tub10", label: "en la tina grande", bath: true },
@@ -1307,6 +1403,7 @@ export class Scene {
     this.lampOnUntil = 0; // sin energía, el interruptor la prende un minuto
     this.lightSwitch = true; // el interruptor de la pared (encendido / apagado)
     this.lightSwitch3 = true; // el de la despensa
+    this.outfit = { skin: "verde", shirt: "", hat: "", pants: "gris" }; // lo que tiene puesto (el ropero del dormitorio)
     this.box = { ...BOX0 }; // la caja de papas (se puede empujar)
     this.slots = this.makeSlots(); // cada lugar de las repisas: lleno o vacío
     this.loose = []; // latas y frascos sueltos por el piso
@@ -1687,6 +1784,7 @@ export class Scene {
     if (name === "mourn") return t + 50;
     if (name === "inspect") return t + 6;
     if (name === "bring_flower") return t + 2.5;
+    if (name === "dressing") return t + 2.5;
     if (ACTIVITIES[name].toilet) return t + 10 + Math.random() * 6;
     if (name.startsWith("wash")) return t + 6;
     if (ACTIVITIES[name].sleep) return Infinity; // duerme hasta que se prenda la luz
@@ -1947,6 +2045,7 @@ export class Scene {
         this.carry = { kind: "flower", color: ["#e0483b", "#f2c230", "#d88ad0", "#ffffff"][Math.floor(Math.random() * 4)] };
         this.activity = "bring_flower";
       }
+      if (prev === "dressing" && this.pendingOutfit) this.putOn(this.pendingOutfit);
       if (prev === "bring_flower" && this.carry) {
         this.vaseFlowers = Math.min(5, (this.vaseFlowers || 0) + 1);
         this.carry = null;
@@ -2081,7 +2180,7 @@ export class Scene {
     const look = this.lookingAt();
     // las paredes de adelante se cortan bajito si miras el cuarto de atrás (y se levantan al mirar otro)
     for (const r of ROOM_IDS) {
-      const tgt = BACKS[r].includes(look) ? 0 : 1;
+      const tgt = occludes(r, look) ? 0 : 1;
       this.roomCam[r] += (tgt - this.roomCam[r]) * (1 - Math.exp(-4 * dt));
     }
     this.cam = this.roomCam[2];
@@ -2245,7 +2344,7 @@ export class Scene {
   // room 1: el sótano (tiene el interruptor); los otros cuartos tienen su luz siempre prendida
   // ¿Está apagada la luz de ese cuarto? (interruptor, se apagó sola, o sin energía)
   roomDark(room) {
-    if (ROOMS[room]?.outdoor) return this.isNight();
+    if (ROOMS[room]?.outdoor) return this.isNight() && !this.switchOn(room);
     if (!this.switchOn(room) || this.autoOff?.[room]) return true;
     if (room === 1) return this.offDuty && this.t >= this.lampOnUntil;
     return Boolean(this.offDuty);
@@ -2906,7 +3005,7 @@ export class Scene {
   // ¿Este dedo está tocando algo de la escena? (para que el zoom no mueva la vista mientras tanto)
   ownsPointer(id) {
     const p = this.touches.get(id);
-    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.door || p.lightSw || p.rat || p.bee || p.food || p.grabbed));
+    return Boolean(p && (p.on || p.chain || p.lamp || p.micro || p.roach || p.padlock || p.collarEnd || p.door || p.lightSw || p.rat || p.bee || p.food || p.wardrobe || p.grabbed));
   }
 
   listenTouches(canvas) {
@@ -2927,8 +3026,9 @@ export class Scene {
       const rat = low && !lamp && !micro && !on && !food && !roach && this.ratAt(cx, cy);
       const bee = !lamp && !micro && !on && !roach && !rat && this.beeAt(cx, cy);
       const door = !lamp && !micro && !on && !food && !roach && !rat && !bee && !padlock && !collarEnd && this.doorAt(cx, cy);
-      const empty = !lamp && !micro && !on && !food && !roach && !rat && !bee && !padlock && !collarEnd && !door && !lightSw && !(low && this.canGrabChain() && this.chainAt(cx, cy) >= 0);
-      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock && !lightSw, lamp, micro, roach, padlock, collarEnd, door, lightSw, empty, rat, bee, food: on ? null : food, multi, grabbed: false };
+      const wardrobe = !lamp && !on && !door && !lightSw && this.wardrobeAt(cx, cy);
+      const empty = !lamp && !micro && !on && !food && !roach && !rat && !bee && !padlock && !collarEnd && !door && !lightSw && !wardrobe && !(low && this.canGrabChain() && this.chainAt(cx, cy) >= 0);
+      const p = { x: cx, y: cy, x0: cx, y0: cy, t0: performance.now(), moved: false, on: on && !padlock && !lightSw, lamp, micro, roach, padlock, collarEnd, door, lightSw, empty, rat, bee, wardrobe, food: on ? null : food, multi, grabbed: false };
       this.touches.set(e.pointerId, p);
       if (multi) {
         // dos dedos = zoom: si lo tenías tomado, lo suelta
@@ -2940,7 +3040,7 @@ export class Scene {
         }
       } else if (p.collarEnd) {
         this.dragCollar(cx, cy, true);
-      } else if (p.lamp || p.micro || p.roach || p.padlock || p.door || p.lightSw || p.rat || p.bee || p.food) {
+      } else if (p.lamp || p.micro || p.roach || p.padlock || p.door || p.lightSw || p.rat || p.bee || p.food || p.wardrobe) {
         // se resuelve al levantar el dedo
       } else if (!p.on && low && this.canGrabChain()) {
         // tocar la cadena: la tomas con el dedo y él queda colgando de la cadena
@@ -2988,6 +3088,12 @@ export class Scene {
       if (quick && p.bee) return this.shooBee();
       if (quick && p.padlock) return this.unlock();
       if (quick && p.door) return this.toggleDoor(p.door);
+      if (quick && p.wardrobe) {
+        // se abre el ropero y la app muestra la ropa
+        this.wardrobeOpenUntil = this.t + 1e9;
+        this.env("creak", 1);
+        return this.onWardrobe?.();
+      }
       if (quick && p.lamp) return this.touchLamp(e.clientX, e.clientY, p.lamp);
       if (quick && p.micro) return this.exitMicro();
       if (quick && p.roach) return this.squashRoach();
@@ -3262,6 +3368,40 @@ export class Scene {
       setTimeout(() => this.sfx("cough"), 500);
     } else this.quip("happy", true);
     this.lastInteraction = this.t;
+  }
+
+  // Ropa nueva desde el ropero: va al ropero del dormitorio a cambiarse (si puede llegar); si no, ahí mismo
+  dress(outfit) {
+    const clean = {};
+    for (const k of ["skin", "shirt", "hat", "pants"]) clean[k] = optionOf(k, outfit?.[k] ?? "")?.id ?? this.outfit[k];
+    this.lastInteraction = this.t;
+    if (this.mode === "life" && !this.toss && !this.meal && !this.gift && !ACTIVITIES[this.activity]?.keep && this.canReach("wardrobe")) {
+      this.pendingOutfit = clean;
+      this.activity = "dressing";
+      this.activityUntil = this.activityDuration("dressing");
+      this.ch.spot = null;
+      this.goTo("wardrobe");
+      return;
+    }
+    this.putOn(clean);
+  }
+
+  putOn(outfit) {
+    this.outfit = { ...outfit };
+    this.pendingOutfit = null;
+    this.puff();
+    for (let i = 0; i < 4; i++) this.spawn("star", this.head.x + (Math.random() - 0.5) * 14, this.head.y + 6);
+    if (this.moodUntil !== Infinity) (this.mood = "happy"), (this.moodUntil = this.t + 5);
+    this.hopUntil = this.t + 1.3;
+    this.quip("happy", true);
+  }
+
+  // ¿Tocaste el ropero del dormitorio?
+  wardrobeAt(cx, cy) {
+    if (this.viewFloor !== 2) return false;
+    const [lx, ly] = this.toLow(cx, cy);
+    const [x0, x1, y0, y1] = this.boxScreen(1, 11, 56, 84, 2 * UP, 2 * UP + 44);
+    return lx > x0 && lx < x1 && ly > y0 && ly < y1 && !this.behindWall(cx, cy, 9);
   }
 
   // Lo que está haciendo y dónde (para guardarlo al cerrar la app)
@@ -4392,6 +4532,15 @@ export class Scene {
         for (let k = 0; k < 7; k++) b.set(cx - 10 + ((k * 7) % 21), cy - 6 + ((k * 5) % 13), col("#e0483b")); // manzanas
         b.zref = null;
       });
+      // el farol (prendido de noche si el interruptor está arriba)
+      add(LAMPPOST.x + LAMPPOST.y, () => {
+        box(b, LAMPPOST.x - 0.7, LAMPPOST.y - 0.7, z0, 1.4, 1.4, LAMPPOST.h, M("#2a2a2a"));
+        zr(LAMPPOST.x, LAMPPOST.y);
+        const [lx, ly] = proj(LAMPPOST.x, LAMPPOST.y, z0 + LAMPPOST.h);
+        const lit = this.isNight() && this.switchOn(7);
+        for (let dy = -4; dy <= 0; dy++) for (let dx = -2; dx <= 2; dx++) b.set(lx + dx, ly + dy, Math.abs(dx) === 2 || dy === -4 ? col("#1a1a1a") : col(lit ? "#fff3b0" : "#5a5a52"));
+        b.zref = null;
+      });
       // la reja de adelante (bajita)
       add(288 + 96 + 50, () => fillX(b, 288, 0, 192, z0, z0 + 12, (X, y, z) => this.fenceColor(y, z - z0)));
       add(240 + 192 + 50, () => fillY(b, 192, 192, 288, z0, z0 + 12, (x, Y, z) => this.fenceColor(x, z - z0)));
@@ -4439,7 +4588,7 @@ export class Scene {
       // el ropero (abierto si está mirando adentro)
       add(6 + 70, () => {
         box(b, 1, 56, z0, 10, 28, 44, dark);
-        const open = act === "wardrobe" && ch.spot === "wardrobe";
+        const open = ((act === "wardrobe" || act === "dressing") && ch.spot === "wardrobe") || t < (this.wardrobeOpenUntil || 0);
         fillX(b, 11.05, 57, 83, z0 + 1, z0 + 43, (X, y, z) => {
           if (open && y > 70) return Math.floor(y) % 3 === 0 ? col("#c94a3a") : Math.floor(y) % 3 === 1 ? col("#3a7ac9") : col("#e0b445"); // la ropa
           if (Math.abs(y - 70) < 0.4) return col("#2a1a10");
@@ -5881,13 +6030,13 @@ export class Scene {
       if (seat.pose === "curl") {
         // acurrucado abrazando las rodillas, tendido de lado; respira despacito
         const v = this.sleepVariant || { view: "front", side: 1 };
-        sprite = buildSprite({ view: v.view, pose: "hug", mood: "neutral", blink: true, t, burn: this.burn, mud: this.mud, collar: !this.free, bruise: this.bruise });
+        sprite = buildSprite({ view: v.view, pose: "hug", mood: "neutral", blink: true, t, burn: this.burn, mud: this.mud, outfit: this.outfit, collar: !this.free, bruise: this.bruise });
         const breathe = 1 + Math.sin(t * 2) * 0.03;
         map = blitX(b, sprite, sx + nx, sy - 8 + ny, 14, 20, (v.side * Math.PI) / 2, breathe, 1);
       } else {
         // boca abajo con la cara metida en el plato, brazos abiertos como nadando
         const [bx, by] = proj(BOWL.x, BOWL.y, 0);
-        sprite = buildSprite({ view: "back", pose: "flail", frame: Math.floor(t * 2) % 2, t, burn: this.burn, mud: this.mud, collar: !this.free, bruise: this.bruise });
+        sprite = buildSprite({ view: "back", pose: "flail", frame: Math.floor(t * 2) % 2, t, burn: this.burn, mud: this.mud, outfit: this.outfit, collar: !this.free, bruise: this.bruise });
         // tendido en el piso: el cuerpo se ve acortado hacia atrás
         map = blitX(b, sprite, bx + nx, by - 2 + ny, 14, 8, Math.PI + Math.sin(t * 1.5) * 0.05, 1, 0.6);
       }
@@ -5920,7 +6069,7 @@ export class Scene {
     let sprite;
     let mirror = false;
     if (seat?.pose === "prone") {
-      sprite = buildProne({ blink: ch.blink > 0, t, burn: this.burn, mud: this.mud, collar: !this.free, bruise: this.bruise });
+      sprite = buildProne({ blink: ch.blink > 0, t, burn: this.burn, mud: this.mud, outfit: this.outfit, collar: !this.free, bruise: this.bruise });
     } else {
       let pose = seat ? seat.pose : ch.moving ? "walk" : "stand";
       if (meal?.pose && !seat && this.mode === "life") pose = meal.pose;
@@ -5940,7 +6089,7 @@ export class Scene {
         swing: seat && (act?.swing || this.activity === "wall") ? this.swingMode || "side" : null, // balancea los pies
         item: meal && !meal.inMicro ? meal.item : this.carry || (atSpot && act.book ? { kind: "book", color: "#3a7ac9" } : null),
         lean: meal && this.mode === "life" ? meal.lean || 0 : 0,
-        burn: this.burn, mud: this.mud,
+        burn: this.burn, mud: this.mud, outfit: this.outfit,
         collar: !this.free,
         bruise: this.bruise,
       });
@@ -6117,7 +6266,7 @@ export class Scene {
     const sh = clamp(1 - ch.z / 70, 0.45, 1);
     for (let y = -2; y <= 2; y++) for (let x = -12; x <= 12; x++) if ((x / (6.5 * sh * wide)) ** 2 + (y / (2.4 * sh)) ** 2 <= 1) b.dim(shx + x, shy + y, 0.3 * sh);
 
-    const sprite = buildSprite({ view, pose, frame, mood, t, arm, burn: this.burn, mud: this.mud, collar: !this.free, bruise: this.bruise });
+    const sprite = buildSprite({ view, pose, frame, mood, t, arm, burn: this.burn, mud: this.mud, outfit: this.outfit, collar: !this.free, bruise: this.bruise });
     const map = blitX(b, sprite, at[0], at[1], pivX, pivY, ang, sx, sy);
     this.dispAng = ang;
     const [ax, ay] = map(sprite.tie.x + 0.5, sprite.tie.y + 0.5);
@@ -6146,6 +6295,11 @@ export class Scene {
       const out = Boolean(ROOMS[r].outdoor);
       const [bx, by] = out ? [0, 0] : this.bulbScreen(r);
       L[r] = { lv, out, bx, by, dk: out ? lerp(0.66, 0.02, lv) : lerp(0.84, 0.48, lv) };
+      if (out && this.isNight() && this.switchOn(r)) {
+        // el farol del patio prendido
+        [L[r].bx, L[r].by] = proj(LAMPPOST.x, LAMPPOST.y, UP + LAMPPOST.h);
+        L[r].glow = 1;
+      }
     }
     for (let y = 0; y < b.h; y++) {
       for (let x = 0; x < b.w; x++) {
@@ -6157,10 +6311,10 @@ export class Scene {
           let r2 = (v & 255) * (1 - m.dk);
           let g2 = ((v >>> 8) & 255) * (1 - m.dk * (m.out ? 0.9 : 1));
           let b2 = ((v >>> 16) & 255) * (1 - m.dk * (m.out ? 0.55 : 0.9));
-          if (m.lv > 0 && !m.out) {
+          if ((m.lv > 0 && !m.out) || m.glow) {
             const dd = Math.hypot(x - m.bx, (y - m.by - 26) * 0.9);
             if (dd < 96) {
-              const f = (Math.floor((1 - dd / 96) ** 1.6 * 6 + bayer(x, y)) / 6) * m.lv;
+              const f = (Math.floor((1 - dd / 96) ** 1.6 * 6 + bayer(x, y)) / 6) * (m.glow || m.lv);
               r2 += (v & 255) * f * 1.1 + 40 * f;
               g2 += ((v >>> 8) & 255) * f * 1.0 + 30 * f;
               b2 += ((v >>> 16) & 255) * f * 0.6 + 8 * f;
@@ -6196,7 +6350,7 @@ export class Scene {
   // El interruptor de la luz, en la pared izquierda arriba del microondas.
   switchAt(cx, cy) {
     const [x, y] = this.toLow(cx, cy);
-    const near = ([sx, sy]) => Math.hypot(x - sx, y - sy) < 6;
+    const near = ([sx, sy]) => Math.hypot(x - sx, y - sy) < 8;
     for (const r of NEW_ROOMS) {
       const S = SWITCHES[r];
       if (!S || ROOMS[r].level !== this.viewFloor) continue;
