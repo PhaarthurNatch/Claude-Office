@@ -57,3 +57,16 @@
 .account-btn img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .login .google-btn { background: #22344a; font-weight: 600; font-size: 14px; line-height: 1.3; }
 .login .google-btn small { color: var(--muted); font-size: 11px; font-weight: 400; }
+
+/* La versión de la app, arriba al medio */
+.version-tag {
+  position: absolute;
+  top: calc(max(10px, var(--safe-top)) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  color: var(--muted);
+  font: 12px var(--pixel);
+  opacity: 0.8;
+  pointer-events: none;
+}
