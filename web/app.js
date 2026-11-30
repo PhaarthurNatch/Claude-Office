@@ -5,7 +5,7 @@ import { Voice } from "./voice.js";
 import { initCloud } from "./cloud.js";
 
 // La versión de la app (súbela junto con CACHE en sw.js en cada cambio)
-const APP_VERSION = "v12";
+const APP_VERSION = "v13";
 document.getElementById("version").textContent = APP_VERSION;
 
 // localStorage puede fallar (modo privado, almacenamiento bloqueado): la app sigue igual sin él.
@@ -111,6 +111,10 @@ function snapshot() {
     loose: (s.loose || []).slice(0, 40).map(({ kind, color, open, x, y, level }) => ({ kind, color, open: Boolean(open), x, y, level: level ? 1 : 0 })),
     goblin: s.goblinState?.(), // dónde estaba y qué hacía
     autoOff: s.autoOff ? { ...s.autoOff } : null,
+    doorsOpen: { ...(s.doorsOpen || {}) }, // las puertas del resto de la casa
+    sw2: Object.fromEntries([5, 6, 8, 9, 10, 11, 12].map((r) => [r, s[`lightSwitch${r}`] !== false])),
+    mud: s.mud || 0,
+    vase: s.vaseFlowers || 0,
   };
 }
 function restore() {
@@ -145,7 +149,11 @@ function applyState(d) {
       .filter((it) => (it.kind === "can" || it.kind === "jar") && /^#[0-9a-f]{6}$/i.test(it.color))
       .map((it) => ({ kind: it.kind, color: it.color, open: Boolean(it.open), x: num(it.x, 4, 188, 50), y: num(it.y, 4, 188, 50), level: it.level ? 1 : 0, fz: 0, vz: 0 }));
   }
-  if (d.autoOff && s.autoOff) for (const r of [1, 2, 3, 4]) s.autoOff[r] = Boolean(d.autoOff[r]);
+  if (d.autoOff && s.autoOff) for (const r of Object.keys(s.autoOff)) s.autoOff[r] = Boolean(d.autoOff[r]);
+  if (d.doorsOpen && s.doorsOpen) for (const [k, v] of Object.entries(d.doorsOpen)) if (/^\d+$/.test(k)) s.doorsOpen[k] = Boolean(v);
+  if (d.sw2) for (const [k, v] of Object.entries(d.sw2)) if (/^\d+$/.test(k)) s[`lightSwitch${k}`] = v !== false;
+  s.mud = num(d.mud, 0, 1, 0);
+  s.vaseFlowers = Math.round(num(d.vase, 0, 5, 0));
   try {
     s.restoreGoblin?.(d.goblin); // vuelve a estar donde estaba, haciendo lo mismo
   } catch {}
@@ -305,7 +313,7 @@ initCloud({ onUser: (u) => onUser(u) })
     anim = requestAnimationFrame(step);
   };
   // Al abrir, la vista está acercada a su cuarto; alejando con dos dedos se ven los dos cuartos completos.
-  const START_ZOOM = 1.4;
+  const START_ZOOM = 1.8;
   requestAnimationFrame(() => {
     const [cx, cy] = scene.roomCenter(1);
     const [LW, LH] = scene.worldSize;
