@@ -1,4 +1,4 @@
-# Publica la versión web (sin Claude) en GitHub Pages cada vez que cambia la rama principal.
+# Publica la versión web (sin Claude) en GitHub Pages cada vez que cambia main.
 # Una sola vez: Settings → Pages → Source: "GitHub Actions".
 # Para entrar con Google: Settings → Secrets and variables → Actions → Variables →
 #   FIREBASE_CONFIG = la configuración de la app web de Firebase (el objeto { apiKey, authDomain, projectId, appId, … }).
@@ -6,7 +6,7 @@ name: Publicar la versión web
 
 on:
   push:
-    branches: [claude/animated-chibi-webapp-6jb0wi]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
