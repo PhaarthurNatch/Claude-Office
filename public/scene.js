@@ -899,6 +899,8 @@ const SPOTS = {
   stove: { x: 125, y: 16, z: 0, level: 1, pose: "stand", view: "back" }, // mirando la olla
   sink: { x: 152, y: 16, z: 0, level: 1, pose: "stand", view: "back" }, // lavándose la cara
   center4: { x: 150, y: 84, z: 0, level: 1, pose: "stand", view: "front" },
+  corner3: { x: 88, y: 66, z: 0, level: 1, pose: "hug", view: "front" }, // rincón de la despensa (junto al saco)
+  corner4: { x: 186, y: 20, z: 0, level: 1, pose: "hug", view: "front" }, // rincón de la cocina
   crateSit: { x: 87, y: 172, z: 8, pose: "perch", view: "front" }, // arriba de la caja de las latas
   cratePeek: { x: 82, y: 148, z: 0, pose: "stand", view: "back" }, // asomado a la caja de los trapos
   bucketFront: { x: 41, y: 16, z: 11, pose: "perch", view: "front" }, // en su balde, mirándote // rincón del cuarto de las escaleras
@@ -1031,6 +1033,8 @@ const ACTIVITIES = {
   explore: { spot: "center2", label: "explorando el otro cuarto" },
   inspect: { spot: "inspect", label: "investigando un ruido" },
   corner2: { spot: "corner2", label: "en el rincón" },
+  corner3: { spot: "corner3", label: "en el rincón" },
+  corner4: { spot: "corner4", label: "en el rincón" },
   pantry_eat: { spot: "pantryEat", label: "comiendo de la alacena", arm: "eat" },
   pantry_look: { spot: "pantryLook", label: "mirando la comida" },
   explore3: { spot: "center3", label: "en la despensa" },
@@ -1227,7 +1231,7 @@ export class Scene {
         this.moodUntil = t + 3;
         break;
       case "hide":
-        this.doActivity(roomOf(this.ch) === 2 ? "corner2" : "corner");
+        this.doActivity({ 1: "corner", 2: "corner2", 3: "corner3", 4: "corner4" }[roomOf(this.ch)]);
         break;
       case "sleep":
         this.doActivity(roomOf(this.ch) === 2 ? "sleep2" : "sleep");
@@ -1383,7 +1387,7 @@ export class Scene {
     let options = routine(this.hour(), this.offDuty, lonely).filter(([a]) => a !== "roach" || (!this.roach?.dead && (this.roach?.y ?? 0) <= 96));
     // las cosas de los otros cuartos (de noche no: duerme en su esquina del primer cuarto)
     const room2 = night ? [] : this.offDuty ? [["corner2", 1]] : [["explore", 1.5], ["corner2", 0.5], ["crate_sit", 1.5], ["peek", 1.5]];
-    const room3 = night || this.offDuty ? [] : [["pantry_eat", 1.2], ["pantry_look", 1.2], ["explore3", 0.6]];
+    const room3 = night || this.offDuty ? [] : [["pantry_eat", 2], ["pantry_look", 1], ["explore3", 0.6]];
     const room4 = night || this.offDuty ? [] : [["fridge", 1.2], ["stool_swing", 1.5], ["stove", 1], ["sink", 1], ["explore4", 0.6]];
     // encadenado, después de un tirón no lo vuelve a intentar por un rato
     const tryOut = this.free || this.t > (this.noRoom2Until || 0);
@@ -1394,9 +1398,22 @@ export class Scene {
     // a oscuras se duerme
     if (this.ch && this.roomDark(roomOf(this.ch)) && this.mode === "life") return this.sleepActivity();
     options = options.filter(([a]) => rooms.includes(roomOf(SPOTS[ACTIVITIES[a].spot])));
-    // hace las cosas del cuarto donde está; solo de vez en cuando se va a otro
-    const here = options.filter(([a]) => roomOf(SPOTS[ACTIVITIES[a].spot]) === room);
-    if (here.length && Math.random() < 0.85) options = here;
+    // le da hambre cada tanto: si puede llegar a la despensa, va a comer
+    if (!night && this.t > (this.hungryAt ?? 240) && options.some(([a]) => a === "pantry_eat")) {
+      this.hungryAt = this.t + 420 + Math.random() * 300;
+      return "pantry_eat";
+    }
+    // primero elige a qué cuarto ir (cualquiera de los que alcanza; el suyo un poco más) y después qué hacer ahí
+    const byRoom = {};
+    for (const o of options) (byRoom[roomOf(SPOTS[ACTIVITIES[o[0]].spot])] ||= []).push(o);
+    const avail = Object.keys(byRoom).map(Number);
+    if (avail.length > 1) {
+      const wts = avail.map((r) => (r === room ? 1.5 : 1));
+      let rr = Math.random() * wts.reduce((a, b) => a + b, 0);
+      let pick = avail[0];
+      for (let i = 0; i < avail.length; i++) if ((rr -= wts[i]) <= 0) { pick = avail[i]; break; }
+      options = byRoom[pick];
+    }
     if (!options.length) options = [[{ 1: "corner", 2: "explore", 3: "explore3", 4: "explore4" }[room], 1]];
     const pool = options.length > 1 ? options.filter(([a]) => a !== this.activity) : options;
     let r = Math.random() * pool.reduce((sum, [, w]) => sum + w, 0);
@@ -1411,7 +1428,7 @@ export class Scene {
     if (name === "mourn") return t + 50;
     if (name === "inspect") return t + 6;
     if (ACTIVITIES[name].sleep) return Infinity; // duerme hasta que se prenda la luz
-    return t + (name === "corner" || name === "corner2" ? 30 : 25 + Math.random() * 45);
+    return t + (name.startsWith("corner") ? 30 : 25 + Math.random() * 45);
   }
 
   // Modo código: se tira al piso a "trabajar" con sus crayones mientras Claude Code trabaja.
@@ -3289,7 +3306,9 @@ export class Scene {
       this.hits = [];
       this.mode = "life";
       this.thinking = false;
-      this.activity = roomOf(this.ch) === 2 ? "corner2" : "corner";
+      this.activity = { 1: "corner", 2: "corner2", 3: "corner3", 4: "corner4" }[roomOf(this.ch)];
+      this.activityUntil = this.activityDuration(this.activity);
+      this.ch.spot = null;
       this.goTo(ACTIVITIES[this.activity].spot);
       this.quip("sad", true);
     } else if (!busy) {
@@ -3318,7 +3337,7 @@ export class Scene {
       this.nextPetHeart = t + 0.3;
     }
     // Si estaba en el rincón triste, el cariño lo anima a salir (salvo que no quede energía).
-    if (this.petAcc > 400 && this.mode === "life" && (this.activity === "corner" || this.activity === "corner2") && !this.offDuty) {
+    if (this.petAcc > 400 && this.mode === "life" && this.activity.startsWith("corner") && !this.offDuty) {
       this.petAcc = 0;
       this.activityUntil = 0;
     }
@@ -5008,7 +5027,7 @@ export class Scene {
     const flinch = t < this.flinchUntil;
     const petting = t < this.pettingUntil;
     const atSpot = Boolean(act && act.spot === ch.spot);
-    let face = asleep || act?.spot === "corner" || act?.spot === "corner2" ? "sad" : atSpot && act.mood ? act.mood : mood;
+    let face = asleep || act?.spot?.startsWith("corner") ? "sad" : atSpot && act.mood ? act.mood : mood;
     if (petting) face = "happy";
     if (flinch) face = "hurt";
     this.thinkAt = null;
