@@ -5,7 +5,7 @@ import { Voice } from "./voice.js";
 import { initCloud } from "./cloud.js";
 
 // La versión de la app (súbela junto con CACHE en sw.js en cada cambio)
-const APP_VERSION = "v8";
+const APP_VERSION = "v9";
 document.getElementById("version").textContent = APP_VERSION;
 
 // localStorage puede fallar (modo privado, almacenamiento bloqueado): la app sigue igual sin él.
@@ -476,7 +476,6 @@ galleryDlg.addEventListener("click", (e) => e.target === galleryDlg && galleryDl
 let drawingNow = false;
 function giftDrawing() {
   if (drawingNow || scene.gift || scene.toss) return false;
-  if (!scene.canReach("drawing")) return false; // no puede llegar a su papel (puerta cerrada)
   drawingNow = true;
   askBtn.disabled = true;
   const kind = KINDS[Math.floor(Math.random() * KINDS.length)];
