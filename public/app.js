@@ -1126,7 +1126,11 @@ new MutationObserver(() => {
   };
 
   let onGoblin = false; // si el dedo empieza sobre el duende, es para tocarlo, no para mover la vista
-  canvas.addEventListener("pointerdown", (e) => {
+  // la vista se mueve arrastrando desde cualquier parte de la pantalla (no solo sobre el dibujo)
+  const area = canvas.parentElement;
+  area.style.touchAction = "none";
+  area.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button, dialog, input, a")) return; // los botones siguen siendo botones
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
       moved = false;
@@ -1136,7 +1140,7 @@ new MutationObserver(() => {
     if (pointers.size >= 2) moved = true;
     startGesture();
   });
-  canvas.addEventListener("pointermove", (e) => {
+  area.addEventListener("pointermove", (e) => {
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (!gesture) return;
@@ -1164,10 +1168,10 @@ new MutationObserver(() => {
     if (!pointers.delete(e.pointerId)) return;
     startGesture();
   };
-  canvas.addEventListener("pointerup", lift);
-  canvas.addEventListener("pointercancel", lift);
-  canvas.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && lift(e));
-  canvas.addEventListener(
+  area.addEventListener("pointerup", lift);
+  area.addEventListener("pointercancel", lift);
+  area.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && lift(e));
+  area.addEventListener(
     "wheel",
     (e) => {
       e.preventDefault();
