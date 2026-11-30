@@ -1,0 +1,3 @@
+#!/bin/sh
+# Atajo para que Claude Code saque capturas: screenshot <url | archivo.html> [--celular]
+exec node "$(dirname "$0")/../scripts/screenshot.mjs" "$@"

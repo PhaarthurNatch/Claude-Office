@@ -2,34 +2,93 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>Claude's Office</title>
+  <meta name="description" content="Conversa con el duende en su sótano." />
+  <meta name="theme-color" content="#101a21" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Claude" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&family=Pixelify+Sans:wght@400;600;700&display=swap" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <main class="app">
-    <section class="stage" aria-label="Departamento de Claude">
+    <section class="stage" aria-label="El sótano del duende">
+      <button id="usage" class="usage" type="button" hidden aria-label="Uso de tu plan de Claude">
+        <span class="usage-row"><span class="usage-label">5 h</span><span class="bar"><i id="u5"></i></span><b id="u5t">–</b></span>
+        <span class="usage-row"><span class="usage-label">sem</span><span class="bar"><i id="u7"></i></span><b id="u7t">–</b></span>
+        <span id="ulimit" class="usage-note" hidden></span>
+        <span id="udetail" class="usage-note" hidden></span>
+      </button>
+      <button id="sound" class="sound-btn" type="button">🔊</button>
+      <button id="gallery" class="sound-btn gallery-btn" type="button" aria-label="Galería de sus dibujos" title="Galería de sus dibujos">🖼️</button>
+      <div id="doing" class="doing-tag" aria-hidden="true"></div>
       <canvas id="scene"></canvas>
+      <button id="zoomreset" class="zoom-reset" type="button" hidden>Ver todo</button>
     </section>
     <aside class="chat">
+      <button id="chattoggle" class="chat-toggle" type="button" aria-expanded="true" aria-label="Esconder el chat" title="Esconder el chat"><span class="arrow" aria-hidden="true"></span></button>
       <header class="chat-head">
         <div class="avatar" aria-hidden="true"></div>
-        <div>
-          <div class="name">Claude</div>
+        <div class="who">
+          <div class="name">Duende</div>
           <div id="status" class="status">conectando…</div>
         </div>
+        <button id="code" class="text-btn" type="button" aria-pressed="false" title="Pedirle tareas a Claude Code en tus proyectos" hidden>Código</button>
+        <button id="reset" class="icon-btn" type="button" title="Nueva conversación" aria-label="Nueva conversación">↺</button>
       </header>
-      <div id="log" class="log" aria-live="polite">
-        <div class="hint">Escríbele algo para que venga a conversar contigo. También puedes hacerle clic. ✦</div>
+      <div id="codebar" class="codebar" hidden>
+        <label for="project">Repositorio</label>
+        <div class="coderow">
+          <select id="project"></select>
+          <button id="newsess" class="text-btn" type="button" title="Empezar una sesión nueva de Claude Code en este proyecto">Nueva</button>
+          <button id="stop" class="text-btn" type="button" title="Detener lo que está haciendo" hidden>Detener</button>
+        </div>
+        <form id="cloneform" class="coderow">
+          <input id="cloneurl" type="url" placeholder="o pega el enlace de otro repo" autocomplete="off" />
+          <button class="text-btn" type="submit">Agregar</button>
+        </form>
+        <div id="codestatus" class="codestatus">Elige un repositorio y escribe una tarea.</div>
       </div>
+      <div id="log" class="log" aria-live="polite">
+        <div class="hint">El duende vive aquí abajo. No sabe hablar, pero te responde con ruiditos. Escríbele algo y se acerca a la luz. ✦</div>
+      </div>
+      <div id="attachments" class="attachments" hidden></div>
       <form id="form" class="composer">
-        <textarea id="input" rows="1" placeholder="Escríbele a Claude…" autocomplete="off"></textarea>
+        <button id="attach" class="attach" type="button" aria-label="Adjuntar imagen" title="Adjuntar imagen">+</button>
+        <input id="file" type="file" accept="image/*" multiple hidden />
+        <textarea id="input" rows="1" placeholder="Escríbele al duende…" autocomplete="off" enterkeyhint="send"></textarea>
         <button id="send" type="submit" aria-label="Enviar">➤</button>
       </form>
     </aside>
   </main>
+
+  <dialog id="login" class="login">
+    <form id="login-form" method="dialog">
+      <div class="avatar big" aria-hidden="true"></div>
+      <h1>Toc, toc</h1>
+      <p>El depa de Claude tiene llave. Escribe la contraseña para entrar.</p>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Contraseña" required />
+      <div id="login-error" class="login-error" hidden>Esa no es. Intenta de nuevo.</div>
+      <button type="submit">Entrar</button>
+    </form>
+  </dialog>
+
+  <dialog id="gallery-dialog" class="gallery">
+    <div class="gallery-head">
+      <h2>Sus dibujos</h2>
+      <button id="gallery-close" class="icon-btn" type="button" aria-label="Cerrar">✕</button>
+    </div>
+    <div id="gallery-grid" class="gallery-grid"></div>
+    <button id="gallery-view" class="gallery-view" type="button" hidden aria-label="Volver a la galería"><img alt="Dibujo" /></button>
+  </dialog>
+
   <script type="module" src="app.js"></script>
 </body>
 </html>

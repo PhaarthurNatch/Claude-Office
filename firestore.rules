@@ -1,0 +1,9 @@
+rules_version = '2';
+// Cada persona solo puede leer y escribir su propio duende.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /duendes/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Abuse Goblin</title>
+  <meta name="description" content="Un duende que vive en su sótano. Ponle nombre y cuídalo." />
+  <meta name="theme-color" content="#101a21" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Abuse Goblin" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&family=Pixelify+Sans:wght@400;600;700&display=swap" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="web.css" />
+</head>
+<body>
+  <main class="app solo">
+    <section class="stage" aria-label="El sótano del duende">
+      <button id="name" class="name-chip" type="button" title="Cambiarle el nombre"><span id="name-text">Duende</span> <span aria-hidden="true">✎</span></button>
+      <button id="sound" class="sound-btn" type="button">🔊</button>
+      <button id="account" class="sound-btn account-btn" type="button" hidden>👤</button>
+      <button id="gallery" class="sound-btn gallery-btn" type="button" aria-label="Galería de sus dibujos" title="Galería de sus dibujos">🖼️</button>
+      <div id="version" class="version-tag"></div>
+      <div id="doing" class="doing-tag" aria-hidden="true"></div>
+      <canvas id="scene"></canvas>
+      <button id="ask-drawing" class="draw-btn" type="button" title="Pídele que te haga un dibujo">🖍️ Pídele un dibujo</button>
+      <button id="zoomreset" class="zoom-reset" type="button" hidden>Ver todo</button>
+    </section>
+  </main>
+
+  <dialog id="name-dialog" class="login">
+    <form id="name-form" method="dialog">
+      <div class="avatar big" aria-hidden="true"></div>
+      <h1 id="name-title">¡Hola!</h1>
+      <p id="name-help">Un duende vive en este sótano. ¿Cómo se va a llamar el tuyo?</p>
+      <input id="name-input" type="text" maxlength="20" autocomplete="off" placeholder="Su nombre" required />
+      <button type="submit">Listo</button>
+      <button id="name-google" class="google-btn" type="button" hidden>Entrar con Google<br /><small>(para tener tu duende en todos tus dispositivos)</small></button>
+    </form>
+  </dialog>
+
+  <dialog id="account-dialog" class="login">
+    <h1>Tu cuenta</h1>
+    <p id="account-who"></p>
+    <button id="account-out" type="button">Cerrar sesión</button>
+    <button id="account-close" class="google-btn" type="button">Volver</button>
+  </dialog>
+
+  <dialog id="gallery-dialog" class="gallery">
+    <div class="gallery-head">
+      <h2 id="gallery-title">Sus dibujos</h2>
+      <button id="gallery-close" class="icon-btn" type="button" aria-label="Cerrar">✕</button>
+    </div>
+    <div id="gallery-grid" class="gallery-grid"></div>
+    <button id="gallery-view" class="gallery-view" type="button" hidden aria-label="Volver a la galería"><img alt="Dibujo" /></button>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

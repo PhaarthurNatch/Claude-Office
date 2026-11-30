@@ -4,7 +4,9 @@
   "description": "Webapp para conversar con Claude, animado como un chibi en su departamento",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
-    "dev": "node --watch --env-file-if-exists=.env server.js"
+    "dev": "node --watch --env-file-if-exists=.env server.js",
+    "build:artifact": "node scripts/build-artifact.mjs",
+    "check": "node --check server.js && node --check claude-code.js && node --check usage.js && node --check public/app.js && node --check public/scene.js && node --check public/voice.js && node --check public/sw.js && node --check web/app.js && node --check web/sw.js && node --check web/cloud.js && node --check scripts/build-web.mjs && node --check scripts/build-artifact.mjs && echo 'Todo bien'"
   },
   "repository": {
     "type": "git",
@@ -17,8 +19,11 @@
   "homepage": "https://github.com/PhaarthurNatch/Claude-Office#readme",
   "type": "module",
   "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.332",
     "@anthropic-ai/sdk": "^1.14.0",
-    "express": "^5.3.0"
+    "@sparticuz/chromium": "153.0.0",
+    "express": "^5.3.0",
+    "playwright-core": "1.65.1"
   },
   "engines": {
     "node": ">=22"

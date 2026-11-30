@@ -1,0 +1,19 @@
+# Despliegue en Render (https://render.com): New → Blueprint → elige este repo.
+services:
+  - type: web
+    name: claude-office
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: CLAUDE_CODE_OAUTH_TOKEN
+        sync: false # el token de tu plan, de `npx claude setup-token`
+      - key: APP_PASSWORD
+        sync: false # la contraseña para entrar a la app
+      - key: GITHUB_TOKEN
+        sync: false # opcional: para repos privados y para subir cambios
+      - key: OFFICE_CODE
+        value: "1"

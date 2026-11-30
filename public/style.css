@@ -1,19 +1,28 @@
 :root {
-  --bg: #2a2230;
-  --panel: #fffaf3;
-  --ink: #2b2222;
-  --muted: #8a7b74;
+  --bg: #101a21;
+  --panel: #16232d;
+  --ink: #eef2f5;
+  --muted: #8ea3b3;
   --accent: #d97757;
   --accent-dark: #b65e41;
-  --user: #ffe3d6;
-  --border: #ead9c8;
+  --user: #d97757;
+  --bot: #22344a;
+  --border: #2a3d4f;
+  --pixel: "Pixelify Sans", "Nunito", monospace;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
 
 html, body {
   margin: 0;
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg);
   color: var(--ink);
   font-family: "Nunito", system-ui, sans-serif;
@@ -21,8 +30,8 @@ html, body {
 
 .app {
   display: flex;
-  height: 100vh;
-  height: 100dvh;
+  /* --app-h la ajusta app.js con el teclado abierto (iOS no redimensiona solo). */
+  height: var(--app-h, 100dvh);
 }
 
 .stage {
@@ -32,14 +41,21 @@ html, body {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: radial-gradient(circle at 50% 40%, #3b3043, #1f1924);
+  padding-top: max(16px, var(--safe-top));
+  padding-left: max(16px, var(--safe-left));
+  background: #101a21;
+  overflow: hidden;
 }
 
 #scene {
   display: block;
-  border-radius: 18px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  image-rendering: pixelated;
   cursor: pointer;
+  touch-action: none; /* el zoom con dos dedos lo maneja la app */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transform-origin: 0 0;
 }
 
 .chat {
@@ -47,37 +63,54 @@ html, body {
   display: flex;
   flex-direction: column;
   background: var(--panel);
-  border-left: 1px solid #00000033;
+  border-left: 3px solid #0b1217;
+  padding-right: var(--safe-right);
 }
 
 .chat-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 12px 16px;
+  padding-top: max(12px, var(--safe-top));
   border-bottom: 1px solid var(--border);
 }
 
+.who { flex: 1; min-width: 0; }
+
 .avatar {
+  flex: 0 0 auto;
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background:
-    radial-gradient(circle at 38% 55%, #3b2a24 0 3px, transparent 3.5px),
-    radial-gradient(circle at 62% 55%, #3b2a24 0 3px, transparent 3.5px),
-    radial-gradient(ellipse at 50% 70%, #ffe1c9 0 55%, transparent 56%),
-    #5a3a2e;
-  border: 2.5px solid #3a2b2b;
+  background: url("icons/icon-192.png") center / cover;
+  border: 2px solid #0b1217;
+  border-radius: 6px;
+  image-rendering: pixelated;
 }
 
-.name { font-weight: 800; }
-.status { font-size: 13px; color: var(--muted); }
+.name { font-family: var(--pixel); font-weight: 700; font-size: 19px; }
+.status { font-family: var(--pixel); font-size: 13px; color: var(--muted); }
 .status.online::before { content: "● "; color: #4caf6a; }
 .status.demo::before { content: "● "; color: #e9b44c; }
 
+.icon-btn {
+  width: 38px;
+  height: 38px;
+  border: 1.5px solid var(--border);
+  border-radius: 4px;
+  background: var(--bot);
+  color: var(--muted);
+  font-size: 19px;
+  cursor: pointer;
+}
+.icon-btn:hover { color: var(--accent); border-color: var(--accent); }
+
 .log {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -85,6 +118,7 @@ html, body {
 }
 
 .hint {
+  font-family: var(--pixel);
   color: var(--muted);
   font-size: 14px;
   text-align: center;
@@ -94,7 +128,7 @@ html, body {
 .msg {
   max-width: 85%;
   padding: 9px 13px;
-  border-radius: 16px;
+  border-radius: 6px;
   line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -104,14 +138,14 @@ html, body {
 .msg.user {
   align-self: flex-end;
   background: var(--user);
-  border-bottom-right-radius: 4px;
+  color: #fff;
+  box-shadow: 3px 3px 0 #0b1217;
 }
 
 .msg.assistant {
   align-self: flex-start;
-  background: #fff;
-  border: 1px solid var(--border);
-  border-bottom-left-radius: 4px;
+  background: var(--bot);
+  box-shadow: 3px 3px 0 #0b1217;
 }
 
 .msg.assistant.pending::after {
@@ -121,8 +155,8 @@ html, body {
 
 .msg.error {
   align-self: center;
-  background: #fde8e4;
-  color: #9b3a2a;
+  background: #4a2226;
+  color: #ffb3a8;
   font-size: 13px;
 }
 
@@ -133,20 +167,21 @@ html, body {
 .composer {
   display: flex;
   gap: 8px;
-  padding: 12px;
+  padding: 10px 12px;
+  padding-bottom: max(10px, var(--safe-bottom));
   border-top: 1px solid var(--border);
 }
 
 .composer textarea {
   flex: 1;
   resize: none;
-  max-height: 140px;
+  max-height: 120px;
   padding: 10px 12px;
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: 4px;
   font: inherit;
-  font-size: 15px;
-  background: #fff;
+  font-size: 16px; /* 16px evita que iOS haga zoom al escribir */
+  background: #0f1a22;
   color: var(--ink);
   outline: none;
 }
@@ -154,10 +189,11 @@ html, body {
 .composer textarea:focus { border-color: var(--accent); }
 
 .composer button {
-  width: 44px;
+  width: 46px;
   border: none;
-  border-radius: 14px;
+  border-radius: 4px;
   background: var(--accent);
+  box-shadow: 3px 3px 0 #0b1217;
   color: #fff;
   font-size: 18px;
   cursor: pointer;
@@ -166,8 +202,326 @@ html, body {
 .composer button:hover { background: var(--accent-dark); }
 .composer button:disabled { opacity: 0.5; cursor: default; }
 
-@media (max-width: 860px) {
-  .app { flex-direction: column; }
-  .stage { flex: 0 0 auto; height: 52vw; max-height: 48vh; padding: 8px 16px; }
-  .chat { width: auto; flex: 1; min-height: 0; border-left: none; }
+/* Pantalla de contraseña */
+.login {
+  border: none;
+  border-radius: 6px;
+  padding: 28px 24px 24px;
+  border: 3px solid #0b1217;
+  width: min(340px, calc(100vw - 32px));
+  background: var(--panel);
+  color: var(--ink);
+  text-align: center;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
 }
+.login::backdrop { background: rgba(20, 15, 25, 0.75); backdrop-filter: blur(4px); }
+.login .avatar.big { width: 84px; height: 84px; margin: 0 auto 8px; border-width: 3px; }
+.login h1 { font-family: var(--pixel); font-size: 24px; margin: 8px 0 4px; }
+.login p { color: var(--muted); font-size: 15px; margin: 0 0 16px; }
+.login input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 16px;
+  background: #0f1a22;
+  color: var(--ink);
+  outline: none;
+}
+.login input:focus { border-color: var(--accent); }
+.login-error { color: #9b3a2a; font-size: 14px; margin-top: 8px; }
+.login button {
+  margin-top: 14px;
+  width: 100%;
+  padding: 12px;
+  border: none;
+  border-radius: 4px;
+  background: var(--accent);
+  box-shadow: 3px 3px 0 #0b1217;
+  color: #fff;
+  font-family: var(--pixel);
+  font-weight: 700;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+/* Celular en vertical: escena arriba, chat abajo */
+@media (max-width: 860px) and (orientation: portrait), (max-width: 600px) {
+  .app { flex-direction: column; }
+  .stage {
+    flex: 0 0 auto;
+    height: calc((100vw - 16px) * 0.8 + 16px + var(--safe-top)); /* proporción del lienzo: 300 × 240 */
+    max-height: 52%;
+    padding: 8px;
+    padding-top: calc(8px + var(--safe-top));
+  }
+  .chat { width: auto; flex: 1; min-height: 0; border-left: none; }
+  .chat-head { padding-top: 10px; padding-bottom: 10px; }
+}
+
+/* Celular en horizontal: lado a lado, chat más angosto */
+@media (orientation: landscape) and (max-height: 520px) {
+  .stage { padding: 8px; padding-left: max(8px, var(--safe-left)); }
+  .chat { width: 42%; }
+  .chat-head { padding-top: 8px; padding-bottom: 8px; }
+  .log { padding: 10px; }
+}
+
+/* Modo código */
+.text-btn {
+  height: 38px;
+  padding: 0 10px;
+  border: 1.5px solid var(--border);
+  border-radius: 4px;
+  background: var(--bot);
+  color: var(--muted);
+  font: 14px var(--pixel);
+  cursor: pointer;
+}
+.text-btn:hover { color: var(--ink); border-color: var(--accent); }
+.text-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.text-btn:disabled { opacity: 0.5; cursor: default; }
+.codebar {
+  display: grid;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: #122029;
+  font: 13px var(--pixel);
+  color: var(--muted);
+}
+.coderow { display: flex; gap: 8px; }
+.coderow select,
+.coderow input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 8px;
+  border: 1.5px solid var(--border);
+  border-radius: 4px;
+  background: #0f1a22;
+  color: var(--ink);
+  font: 16px "Nunito", system-ui, sans-serif;
+}
+.codestatus { color: var(--ink); }
+.codestatus.warn { color: #ffb3a8; }
+.msg.tool {
+  align-self: flex-start;
+  padding: 4px 10px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font: 13px var(--pixel);
+}
+.msg.pending[data-note]::after { content: attr(data-note) "…"; color: var(--muted); font: 14px var(--pixel); }
+
+/* Contador de uso del plan (arriba a la izquierda) */
+.stage { position: relative; }
+.usage {
+  position: absolute;
+  top: max(10px, var(--safe-top));
+  left: max(10px, var(--safe-left));
+  z-index: 2;
+  display: grid;
+  gap: 4px;
+  min-width: 128px;
+  padding: 7px 9px;
+  border: 2px solid #0b1217;
+  border-radius: 4px;
+  background: rgba(22, 35, 45, 0.92);
+  box-shadow: 3px 3px 0 #0b1217;
+  color: var(--ink);
+  font: 12px var(--pixel);
+  text-align: left;
+  cursor: pointer;
+}
+.usage-row { display: grid; grid-template-columns: 28px 1fr 34px; align-items: center; gap: 6px; }
+.usage-label { color: var(--muted); }
+.usage .bar { height: 7px; background: #0b1217; border-radius: 1px; overflow: hidden; }
+.usage .bar i { display: block; height: 100%; width: 0; background: #4caf6a; transition: width 0.4s; }
+.usage .bar i.mid { background: #e9b44c; }
+.usage .bar i.high { background: #e8553f; }
+.usage b { font-weight: 400; text-align: right; }
+.usage-note { max-width: 170px; color: var(--muted); font-size: 11px; line-height: 1.3; }
+.usage.limited { border-color: #e8553f; }
+.usage.limited #ulimit { color: #ffb3a8; }
+
+/* Arreglos de la interfaz */
+.chat-head { gap: 10px; }
+.who { min-width: 0; }
+.status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.codebar { grid-template-columns: minmax(0, 1fr); }
+.codebar > * { min-width: 0; }
+.coderow > .text-btn { flex: 0 0 auto; }
+@media (max-width: 420px) {
+  .chat-head { padding-left: 12px; padding-right: 12px; }
+  .avatar { width: 36px; height: 36px; }
+  .name { font-size: 17px; }
+  .text-btn { padding: 0 8px; }
+  .codebar { padding-left: 12px; padding-right: 12px; }
+}
+
+/* Imágenes adjuntas y capturas */
+.composer .attach {
+  width: 42px;
+  background: var(--bot);
+  border: 1.5px solid var(--border);
+  color: var(--ink);
+  font: 22px var(--pixel);
+  box-shadow: none;
+}
+.composer .attach:hover { border-color: var(--accent); background: var(--bot); }
+.attachments { display: flex; gap: 8px; padding: 8px 12px 0; overflow-x: auto; }
+.attachments .chip { position: relative; flex: 0 0 auto; }
+.attachments img { display: block; width: 56px; height: 56px; object-fit: cover; border: 2px solid #0b1217; border-radius: 4px; }
+.attachments button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: #0b1217;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+.msg .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.msg .pics img { max-width: 100%; max-height: 220px; border: 2px solid #0b1217; border-radius: 4px; cursor: zoom-in; }
+.msg.user .pics img { max-height: 120px; }
+
+/* Flecha para esconder el chat (arriba, al medio del panel) */
+.chat { position: relative; }
+.chat-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: #122029;
+  color: var(--muted);
+  cursor: pointer;
+}
+.chat-toggle:hover { color: var(--ink); }
+.chat-toggle .arrow {
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 7px solid currentColor; /* apunta hacia abajo: esconder */
+}
+.app.chat-hidden .chat-toggle .arrow { border-top: none; border-bottom: 7px solid currentColor; }
+.chat-toggle.unread::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.app.chat-hidden .chat > :not(.chat-toggle) { display: none !important; }
+.app.chat-hidden .chat-toggle { height: 30px; border-bottom: none; }
+
+/* En pantallas anchas el chat está al lado: la flecha apunta hacia el costado */
+@media not ((max-width: 860px) and (orientation: portrait)) {
+  @media (min-width: 601px) {
+    .chat-toggle .arrow { border: 7px solid transparent; border-right: none; border-left: 7px solid currentColor; }
+    .app.chat-hidden .chat-toggle .arrow { border: 7px solid transparent; border-left: none; border-right: 7px solid currentColor; }
+    .app.chat-hidden .chat { width: 34px; }
+    .app.chat-hidden .chat-toggle { height: 100%; align-items: flex-start; padding-top: max(14px, var(--safe-top)); }
+  }
+}
+
+/* Celular en vertical con el chat escondido: la escena usa toda la pantalla */
+@media (max-width: 860px) and (orientation: portrait), (max-width: 600px) {
+  .app.chat-hidden .stage { flex: 1 1 auto; height: auto; max-height: none; }
+  .app.chat-hidden .chat { flex: 0 0 auto; padding-bottom: var(--safe-bottom); }
+}
+
+.zoom-reset {
+  position: absolute;
+  right: max(10px, var(--safe-right));
+  bottom: 10px;
+  z-index: 2;
+  padding: 6px 10px;
+  border: 2px solid #0b1217;
+  border-radius: 4px;
+  background: rgba(22, 35, 45, 0.92);
+  box-shadow: 3px 3px 0 #0b1217;
+  color: var(--ink);
+  font: 13px var(--pixel);
+  cursor: pointer;
+}
+
+/* Números del contador más legibles (el 5 de la letra pixelada parecía una S) */
+.usage-label,
+.usage b { font-family: "Nunito", system-ui, sans-serif; font-weight: 800; font-size: 11px; }
+
+/* Botón para silenciar sus ruiditos (arriba a la derecha de la escena) */
+.sound-btn {
+  position: absolute;
+  top: max(10px, var(--safe-top));
+  right: max(10px, var(--safe-right));
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  border: 2px solid #0b1217;
+  border-radius: 4px;
+  background: rgba(22, 35, 45, 0.92);
+  box-shadow: 3px 3px 0 #0b1217;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+/* Lo que está haciendo, arriba al medio de la escena */
+.doing-tag {
+  position: absolute;
+  top: max(12px, var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  max-width: calc(100% - 330px);
+  min-width: 0;
+  padding: 4px 9px;
+  border: 2px solid #0b1217;
+  border-radius: 4px;
+  background: rgba(22, 35, 45, 0.88);
+  color: var(--ink);
+  font: 12px var(--pixel);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.doing-tag:empty { display: none; }
+@media (max-width: 600px) {
+  /* en el celular va arriba, justo debajo del contador para no taparse con él */
+  .doing-tag { top: calc(max(10px, var(--safe-top)) + 58px); max-width: calc(100% - 24px); }
+}
+
+/* Botón y ventana de la galería de dibujos */
+.gallery-btn { right: calc(max(10px, var(--safe-right)) + 44px); }
+.gallery {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  border: 3px solid #0b1217;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+}
+.gallery::backdrop { background: rgba(10, 14, 18, 0.75); }
+.gallery-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.gallery-head h2 { margin: 0; font: 700 18px var(--pixel); }
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; padding: 12px; overflow-y: auto; max-height: calc(100dvh - 120px); }
+.gallery-item { display: grid; gap: 4px; padding: 0; border: none; background: none; color: var(--muted); font: 12px var(--pixel); cursor: pointer; }
+.gallery-item img { width: 100%; border: 2px solid #0b1217; border-radius: 4px; }
+.gallery-empty { grid-column: 1 / -1; color: var(--muted); font: 14px var(--pixel); text-align: center; }
+.gallery-view { display: block; width: 100%; padding: 12px; border: none; background: none; cursor: zoom-out; }
+.gallery-view img { width: 100%; border: 2px solid #0b1217; border-radius: 4px; }

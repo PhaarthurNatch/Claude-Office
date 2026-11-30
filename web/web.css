@@ -1,0 +1,72 @@
+/* Versión web: solo la escena, a pantalla completa (sin chat) */
+.app.solo { flex-direction: column; }
+.app.solo .stage {
+  position: relative;
+  flex: 1 1 auto;
+  height: auto;
+  max-height: none;
+  /* espacio para los botones de arriba y de abajo */
+  padding: calc(84px + var(--safe-top)) max(8px, var(--safe-right)) calc(52px + var(--safe-bottom)) max(8px, var(--safe-left));
+}
+
+.name-chip {
+  position: absolute;
+  top: max(10px, var(--safe-top));
+  left: max(10px, var(--safe-left));
+  z-index: 2;
+  max-width: 45%;
+  height: 36px;
+  padding: 0 10px;
+  border: 2px solid #0b1217;
+  border-radius: 4px;
+  background: rgba(22, 35, 45, 0.92);
+  box-shadow: 3px 3px 0 #0b1217;
+  color: var(--ink);
+  font: 600 15px var(--pixel);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.draw-btn {
+  position: absolute;
+  left: max(10px, var(--safe-left));
+  bottom: max(10px, var(--safe-bottom));
+  z-index: 2;
+  padding: 6px 10px;
+  border: 2px solid #0b1217;
+  border-radius: 4px;
+  background: rgba(22, 35, 45, 0.92);
+  box-shadow: 3px 3px 0 #0b1217;
+  color: var(--ink);
+  font: 13px var(--pixel);
+  cursor: pointer;
+}
+.draw-btn:disabled { opacity: 0.5; cursor: default; }
+.app.solo .zoom-reset { bottom: max(10px, var(--safe-bottom)); }
+
+/* Lo que está haciendo: debajo de los botones de arriba */
+.app.solo .doing-tag { top: calc(max(10px, var(--safe-top)) + 46px); max-width: calc(100% - 24px); }
+
+.login p { margin-bottom: 12px; }
+.gift-note { margin: 0; padding: 12px 12px 0; color: var(--muted); font: 14px var(--pixel); text-align: center; }
+
+/* Cuenta de Google */
+.account-btn { right: calc(max(10px, var(--safe-right)) + 88px); padding: 0; overflow: hidden; font: 700 15px var(--pixel); color: var(--ink); }
+.account-btn img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.login .google-btn { background: #22344a; font-weight: 600; font-size: 14px; line-height: 1.3; }
+.login .google-btn small { color: var(--muted); font-size: 11px; font-weight: 400; }
+
+/* La versión de la app, arriba al medio */
+.version-tag {
+  position: absolute;
+  top: calc(max(10px, var(--safe-top)) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  color: var(--muted);
+  font: 12px var(--pixel);
+  opacity: 0.8;
+  pointer-events: none;
+}

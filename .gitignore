@@ -1,2 +1,7 @@
 node_modules/
 .env
+workspace/
+codigo.txt
+token.txt
+.shots/
+_site/
