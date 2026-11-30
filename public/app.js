@@ -1090,7 +1090,7 @@ new MutationObserver(() => {
     anim = requestAnimationFrame(step);
   };
   // Al abrir, la vista está acercada a su cuarto; alejando con dos dedos se ven los dos cuartos completos.
-  const START_ZOOM = 1.4;
+  const START_ZOOM = 1.8;
   requestAnimationFrame(() => {
     const [cx, cy] = scene.roomCenter(1);
     const [LW, LH] = scene.worldSize;

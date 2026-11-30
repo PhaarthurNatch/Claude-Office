@@ -70,3 +70,15 @@
   opacity: 0.8;
   pointer-events: none;
 }
+
+/* El ropero */
+.ward-body { display: grid; grid-template-columns: 112px 1fr; gap: 12px; padding: 12px; max-height: calc(100dvh - 170px); overflow-y: auto; }
+.ward-preview { width: 112px; height: 136px; image-rendering: pixelated; background: #1c2a35; border: 2px solid #0b1217; border-radius: 4px; position: sticky; top: 0; }
+.ward-opts h3 { margin: 6px 0 6px; font: 600 14px var(--pixel); color: var(--muted); }
+.ward-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.ward-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 2px solid #0b1217; border-radius: 4px; background: #22344a; color: var(--ink); font: 12px var(--pixel); cursor: pointer; }
+.ward-chip i { width: 12px; height: 12px; border-radius: 2px; border: 1px solid #0b1217; }
+.ward-chip.on { border-color: var(--accent); background: #3a2a24; }
+.ward-foot { padding: 0 12px 12px; }
+.ward-ok { width: 100%; padding: 12px; border: none; border-radius: 4px; background: var(--accent); box-shadow: 3px 3px 0 #0b1217; color: #fff; font: 700 16px var(--pixel); cursor: pointer; }
+@media (max-width: 420px) { .ward-body { grid-template-columns: 1fr; } .ward-preview { margin: 0 auto; position: static; } }
